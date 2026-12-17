@@ -792,7 +792,7 @@ export default function App() {
     (promptText: string, continueConversation: boolean) => {
       executeGeminiEdit({
         label: promptText.slice(0, 26),
-        prompt: `Edit this photo according to the user's Vietnamese instruction while faithfully preserving the person's facial identity and natural photographic realism: "${promptText}"`,
+        prompt: `STRICT REAL-HUMAN PHOTO STUDIO REALISM: Preserve 100% of the real person's exact facial identity, bone structure, real skin pores, natural texture, and optical DSLR realism — NEVER produce artificial, waxy, plastic, or beauty-filter distortion. Apply this exact Vietnamese editing request naturally and seamlessly: "${promptText}"`,
         continueConversation,
       });
     },

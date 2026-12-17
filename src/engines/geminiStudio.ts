@@ -45,8 +45,16 @@ export interface GeminiStudioPreset {
   isUpscaleTask?: boolean;
 }
 
-const IDENTITY_LOCK =
-  'CRITICAL: Preserve the exact identity, facial features, face geometry, eyes, nose, mouth, skin tone, and age of the person in the input photo with 100% fidelity. Do not alter who the person is. Output a photorealistic studio photograph, never artificial or plastic.';
+/**
+ * Strict master-retoucher realism instruction for REAL human photographs.
+ * Prevents plastic skin, AI beauty-filter distortion, face drift, or pasted-on clothing.
+ */
+const REAL_HUMAN_STUDIO_LOCK = [
+  'STRICT PHOTO-STUDIO REALISM RULES FOR REAL HUMAN PHOTOGRAPHS:',
+  '1. IDENTITY LOCK (100%): Preserve the exact real person — exact bone structure, eyes, eyelids, eyebrows, nose, lips, ears, jawline, hairline, distinctive facial features, and real age. Do NOT beautify-morph, slim the face, enlarge eyes, or alter who the person is.',
+  '2. REAL SKIN TEXTURE: Keep natural fine skin pores, subtle natural creases, realistic skin undertone, and natural lip/eye moisture. NEVER produce smooth plastic/waxy/airbrushed AI skin or overly bleached teeth.',
+  '3. OPTICAL AUTHENTICITY: Render with realistic 85mm DSLR studio photography physics — physically accurate light direction, soft contact shadows around the neck/collar/ears, realistic fabric weave and subtle natural wrinkles, and fine translucent hair strands with zero cutout sticker halo.',
+].join(' ');
 
 export const GEMINI_STUDIO_PRESETS: GeminiStudioPreset[] = [
   // Category 1: Ảnh thẻ & Phòng thay đồ Studio AI
@@ -54,43 +62,43 @@ export const GEMINI_STUDIO_PRESETS: GeminiStudioPreset[] = [
     id: 'ai-id-studio-blue',
     category: 'id-outfit',
     label: 'Ảnh thẻ Studio nền xanh',
-    subtitle: 'Tách tóc siêu mịn, sáng đều chuẩn tiệm',
-    prompt: `${IDENTITY_LOCK} Transform this portrait into a crisp, official Vietnamese ID / passport studio photo against a clean, solid royal studio blue background (#0066CC) with subtle natural softbox lighting. Keep every strand of hair clean with zero halo, gently smooth minor skin blemishes while retaining natural skin texture, tidy stray hairs, level the shoulders, and center the face looking straight ahead.`,
+    subtitle: 'Tách tóc từng sợi, ánh sáng thật chuẩn tiệm',
+    prompt: `${REAL_HUMAN_STUDIO_LOCK} Convert this real portrait into an authentic Vietnamese studio ID photograph against a clean, smooth studio royal blue backdrop (#0066CC) with subtle natural softbox falloff. Keep every fine hair strand crisp against the blue background with zero old-background fringe. Gently clean only temporary minor skin blemishes and reduce greasy shine while preserving real natural pores. Even out lighting across the face and keep shoulders balanced.`,
   },
   {
     id: 'ai-id-studio-white',
     category: 'id-outfit',
     label: 'Ảnh hộ chiếu / Visa nền trắng',
-    subtitle: 'Nền trắng tinh, chuẩn quốc tế',
-    prompt: `${IDENTITY_LOCK} Transform this portrait into an official international passport / visa studio photograph against a pure, even white background (#FFFFFF) with balanced shadow-free studio lighting. Keep hair edges razor clean, remove harsh reflections or blemishes naturally, keep eyes clear and shoulders level.`,
+    subtitle: 'Nền trắng thật, bóng mềm chuẩn quốc tế',
+    prompt: `${REAL_HUMAN_STUDIO_LOCK} Convert this real portrait into an official international passport and visa studio photograph against a clean, even pure white backdrop (#FFFFFF) with balanced shadow-free studio lighting. Preserve fine natural hair strands, remove harsh glare or minor blemishes gently while keeping authentic skin texture, neutral natural expression, and clear unobstructed eyes.`,
   },
   {
     id: 'ai-outfit-vest-male',
     category: 'id-outfit',
     label: 'Thay áo Vest đen + Cà vạt (Nam)',
-    subtitle: 'Khớp cổ, ánh sáng & vai như chụp thật',
-    prompt: `${IDENTITY_LOCK} Dress the person naturally in a tailored charcoal-black formal business suit jacket, crisp white dress shirt, and a neat dark navy silk necktie. Match the neck, collar shadow, fabric folds, and studio lighting seamlessly to the original head and shoulders. Keep the background clean and professional.`,
+    subtitle: 'Vải thật, khớp cổ & ánh sáng như chụp tại tiệm',
+    prompt: `${REAL_HUMAN_STUDIO_LOCK} Replace only the person's clothing below the neck with a realistic, tailored dark charcoal-black wool suit jacket, crisp white cotton dress shirt, and neatly knotted dark navy silk necktie. Match the real neck skin tone, collar contact shadow, shoulder width, fabric texture, subtle natural folds, and ambient light direction seamlessly so it looks 100% photographed in person, never pasted on.`,
   },
   {
     id: 'ai-outfit-shirt',
     category: 'id-outfit',
     label: 'Thay áo Sơ mi trắng công sở',
-    subtitle: 'Lịch sự cho hồ sơ, bằng cấp (Nam/Nữ)',
-    prompt: `${IDENTITY_LOCK} Dress the person naturally in a crisp, neatly ironed white collared dress shirt suitable for an official ID photo and job application. Match the collar fit, neck shadows, and lighting seamlessly to the person's head and shoulders.`,
+    subtitle: 'Chất vải cotton thật, cổ áo tự nhiên (Nam/Nữ)',
+    prompt: `${REAL_HUMAN_STUDIO_LOCK} Replace only the person's clothing below the neck with a realistic, neatly pressed white cotton collared dress shirt suitable for an official ID photo or job resume. Match the person's real neck, collarbone shadows, shoulder proportions, natural shirt creases, and existing lighting direction seamlessly.`,
   },
   {
     id: 'ai-outfit-vest-female',
     category: 'id-outfit',
     label: 'Thay áo Vest công sở (Nữ)',
-    subtitle: 'Blazer đen + sơ mi trắng thanh lịch',
-    prompt: `${IDENTITY_LOCK} Dress the person naturally in an elegant tailored black women's business blazer over a clean white blouse, ideal for an official corporate or ID photo. Seamlessly match collar shadows, shoulder posture, and soft studio lighting.`,
+    subtitle: 'Blazer đen + sơ mi trắng thanh lịch như thật',
+    prompt: `${REAL_HUMAN_STUDIO_LOCK} Replace only the person's clothing below the neck with a realistic, well-fitted dark charcoal/black tailored women's blazer over a clean white cotton blouse. Match the person's real neck skin, soft collar shadow, natural shoulder drape, fabric weave, and existing lighting seamlessly.`,
   },
   {
     id: 'ai-outfit-aodai',
     category: 'id-outfit',
     label: 'Thay Áo dài trắng Việt Nam',
-    subtitle: 'Chuẩn học sinh, sinh viên, chụp kỷ yếu',
-    prompt: `${IDENTITY_LOCK} Dress the person naturally in a graceful traditional white Vietnamese silk Áo Dài with a neat mandarin collar. Match the neck, shoulder contours, subtle silk sheen, and studio lighting seamlessly.`,
+    subtitle: 'Lụa trắng mềm mại, cổ áo thật chuẩn học sinh/SV',
+    prompt: `${REAL_HUMAN_STUDIO_LOCK} Replace only the person's clothing below the neck with an authentic traditional white Vietnamese silk Áo Dài with a well-fitted mandarin collar and subtle natural silk drape. Seamlessly match neck contact shadows, shoulder line, soft sheen, and natural lighting of the original photo.`,
   },
 
   // Category 2: Chuyên gia Phục chế & Xử lý lỗi khó
@@ -98,55 +106,84 @@ export const GEMINI_STUDIO_PRESETS: GeminiStudioPreset[] = [
     id: 'ai-restore-old',
     category: 'studio-pro',
     label: 'Phục chế ảnh cũ / Mờ / Rách',
-    subtitle: 'Khử nhiễu, vá xước, tái tạo nét rõ',
-    prompt: `${IDENTITY_LOCK} Professionally restore this old, blurry, noisy, or damaged photograph to crystal-clear modern studio clarity. Repair scratches, creases, dust, and compression artifacts; recover crisp eyes, hair texture, and clothing details while keeping the authentic vintage character and 100% original likeness.`,
+    subtitle: 'Vá vết xước, khử nhiễu, giữ đúng thần thái thật',
+    prompt: `${REAL_HUMAN_STUDIO_LOCK} Professionally restore this old, blurry, faded, noisy, or physically scratched photograph to sharp, authentic photographic clarity. Repair creases, stains, tears, and blur; recover natural detail in eyes, hair, and clothing while staying 100% faithful to the real person's face and authentic photographic grain — never make it look synthetic or AI-generated.`,
   },
   {
     id: 'ai-colorize-bw',
     category: 'studio-pro',
     label: 'Tô màu ảnh đen trắng xưa',
-    subtitle: 'Lên màu da, áo, cảnh vật sống động',
-    prompt: `${IDENTITY_LOCK} Professionally restore and naturally colorize this black-and-white or faded sepia photograph. Apply historically plausible, lifelike skin tones, hair color, clothing hues, and subtle ambient colors with balanced studio contrast, while preserving every original facial detail.`,
+    subtitle: 'Tông màu da & trang phục đời thực, không lòe loẹt',
+    prompt: `${REAL_HUMAN_STUDIO_LOCK} Professionally restore and naturally colorize this black-and-white or sepia photograph using understated, true-to-life real-world colors: realistic Vietnamese/human skin undertones with natural variation, natural hair and eye color, historically believable fabric colors, and balanced film-like contrast without oversaturation.`,
   },
   {
     id: 'ai-upscale-hd',
     category: 'studio-pro',
     label: 'Tăng nét siêu phân giải HD/4K',
-    subtitle: 'Cứu ảnh vỡ hạt, ảnh tải từ Zalo/Facebook',
+    subtitle: 'Cứu ảnh vỡ hạt Zalo/Facebook, nét tự nhiên',
     isUpscaleTask: true,
-    prompt: `${IDENTITY_LOCK} Perform ultra-clean photographic super-resolution enhancement on this image. Remove JPEG blur, pixelation, and low-light grain, and restore sharp fine textures in eyes, eyelashes, hair strands, and fabrics without over-sharpening halos or changing any details.`,
+    prompt: `${REAL_HUMAN_STUDIO_LOCK} Perform natural photographic super-resolution enhancement on this real photo. Clean up JPEG compression blocks, blur, and low-light noise while reconstructing crisp, lifelike micro-detail in eyes, eyelashes, fine hair, skin pores, and clothing weave without artificial sharpening halos.`,
   },
   {
     id: 'ai-remove-glare-glasses',
     category: 'studio-pro',
     label: 'Xóa bóng kính cận & Chói flash',
-    subtitle: 'Loại bỏ phản quang trên tròng kính & da',
-    prompt: `${IDENTITY_LOCK} Remove harsh white glare, reflections, and flash reflections from eyeglasses lenses and shiny forehead/nose areas so the person's eyes are clearly and naturally visible behind the glasses. Keep the exact eyeglasses frame and eye expression intact.`,
+    subtitle: 'Sạch phản quang tròng kính, lộ rõ đôi mắt thật',
+    prompt: `${REAL_HUMAN_STUDIO_LOCK} Cleanly remove white light reflections, window glare, and flash hotspots from eyeglass lenses and oily skin glare on the forehead/nose so the person's real eyes and eyelids are clearly and naturally visible behind the lenses. Keep the exact eyeglass frame, subtle realistic lens presence, and authentic expression unchanged.`,
   },
   {
     id: 'ai-remove-clutter',
     category: 'studio-pro',
     label: 'Dọn người & Vật thừa hậu cảnh',
-    subtitle: 'Xóa sạch nền rối sau lưng, giữ nguyên chủ thể',
-    prompt: `${IDENTITY_LOCK} Keep the main subject in the foreground 100% intact and untouched, while cleanly removing distracting passersby, clutter, messy objects, cables, and trash from the background and filling the background naturally to match the scene's lighting and depth of field.`,
+    subtitle: 'Xóa sạch nền rối sau lưng, giữ nguyên ánh sáng thật',
+    prompt: `${REAL_HUMAN_STUDIO_LOCK} Keep the main subject in the foreground 100% untouched. Seamlessly remove distracting bystanders, messy background clutter, poles, wires, or stray objects, reconstructing a coherent, natural-looking background that matches the exact depth of field, focus blur, grain, and ambient lighting of the original photo.`,
   },
   {
     id: 'ai-studio-relight',
     category: 'studio-pro',
-    label: 'Đánh đèn Studio 3D cao cấp',
-    subtitle: 'Ánh sáng mềm mịn như chụp tại tiệm lớn',
-    prompt: `${IDENTITY_LOCK} Relight this portrait with flattering professional studio softbox lighting: even soft key light on the face, subtle catchlights in the eyes, balanced fill light removing harsh under-eye shadows, natural skin retouching preserving pores, and rich cinema-grade color balance.`,
+    label: 'Đánh đèn Studio tự nhiên',
+    subtitle: 'Sáng mặt đều, giảm quầng mắt, giữ nét da thật',
+    prompt: `${REAL_HUMAN_STUDIO_LOCK} Gently relight this real portrait as if photographed with a soft professional studio key light and subtle fill card: remove harsh uneven shadows and dark under-eye cast, add natural pinpoint eye catchlights, balance skin color temperature cleanly, and retain authentic natural skin texture and pores.`,
   },
   {
     id: 'ai-tidy-hair-smile',
     category: 'studio-pro',
-    label: 'Chỉnh tóc gọn & Thần thái tươi tắn',
-    subtitle: 'Gọn tóc con, mắt sáng, mỉm cười nhẹ tự nhiên',
-    prompt: `${IDENTITY_LOCK} Neatly tidy stray flyaway hairs around the head and forehead, brighten the eyes gently, remove under-eye fatigue shadows, and give a very subtle, calm, confident natural studio expression while keeping the person 100% recognizable.`,
+    label: 'Chỉnh tóc gọn & Tươi tắn nhẹ',
+    subtitle: 'Gọn tóc bay rối, mắt sáng tự nhiên không giả',
+    prompt: `${REAL_HUMAN_STUDIO_LOCK} Subtly tidy messy stray flyaway hairs around the head and forehead, soften tired under-eye shadows slightly, and make the gaze clear and naturally refreshed without changing the person's real expression, mouth shape, or facial identity.`,
   },
 ];
 
-function canvasToBase64Jpeg(canvas: HTMLCanvasElement, maxDim = 1536): { base64: string; mimeType: 'image/jpeg' } {
+const SUPPORTED_ASPECT_RATIOS: Array<{ label: string; ratio: number }> = [
+  { label: '1:1', ratio: 1 },
+  { label: '2:3', ratio: 2 / 3 },
+  { label: '3:2', ratio: 3 / 2 },
+  { label: '3:4', ratio: 3 / 4 },
+  { label: '4:3', ratio: 4 / 3 },
+  { label: '4:5', ratio: 4 / 5 },
+  { label: '5:4', ratio: 5 / 4 },
+  { label: '9:16', ratio: 9 / 16 },
+  { label: '16:9', ratio: 16 / 9 },
+];
+
+function getClosestAspectRatio(width: number, height: number): string {
+  const actual = width / Math.max(1, height);
+  let best = SUPPORTED_ASPECT_RATIOS[0];
+  let bestDiff = Math.abs(actual - best.ratio);
+  for (const item of SUPPORTED_ASPECT_RATIOS) {
+    const diff = Math.abs(actual - item.ratio);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      best = item;
+    }
+  }
+  return best.label;
+}
+
+function canvasToBase64Jpeg(
+  canvas: HTMLCanvasElement,
+  maxDim = 1600
+): { base64: string; mimeType: 'image/jpeg'; aspectRatio: string } {
   const scale = Math.min(1, maxDim / Math.max(canvas.width, canvas.height));
   const w = Math.max(1, Math.round(canvas.width * scale));
   const h = Math.max(1, Math.round(canvas.height * scale));
@@ -157,9 +194,9 @@ function canvasToBase64Jpeg(canvas: HTMLCanvasElement, maxDim = 1536): { base64:
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(canvas, 0, 0, w, h);
-  const dataUrl = work.toDataURL('image/jpeg', 0.92);
+  const dataUrl = work.toDataURL('image/jpeg', 0.93);
   const base64 = dataUrl.split(',')[1] ?? '';
-  return { base64, mimeType: 'image/jpeg' };
+  return { base64, mimeType: 'image/jpeg', aspectRatio: getClosestAspectRatio(w, h) };
 }
 
 function base64ToBlob(base64: string, mimeType: string): Blob {
@@ -189,7 +226,6 @@ function extractImageFromInteraction(interaction: unknown): { data: string; mime
     };
   }
 
-  // Fallback scan through steps / outputs
   if (Array.isArray(obj?.steps)) {
     for (let i = obj.steps.length - 1; i >= 0; i--) {
       const step = obj.steps[i];
@@ -223,7 +259,7 @@ function formatGeminiErrorVi(err: unknown, model: string): string {
     return 'API Key Gemini không hợp lệ hoặc chưa bật quyền. Vui lòng kiểm tra lại Key tại Google AI Studio.';
   }
   if (lower.includes('429') || lower.includes('quota') || lower.includes('rate limit') || lower.includes('resource_exhausted')) {
-    return `API Key đã hết hạn mức miễn phí hoặc đang gọi quá nhanh với model ${model}. Thử đổi sang Nano Banana 2 Lite hoặc đợi 1 phút.`;
+    return `API Key đã hết hạn mức hoặc đang gọi quá nhanh với model ${model}. Thử đổi sang Nano Banana 2 Lite hoặc đợi 1 phút.`;
   }
   if (lower.includes('paid') || lower.includes('billing') || lower.includes('not found') || lower.includes('404')) {
     return `Model "${model}" có thể yêu cầu gói trả phí (Billing) trên Google AI Studio. Hãy thử chuyển sang "Nano Banana 2.1" hoặc "Nano Banana 2 Lite".`;
@@ -231,7 +267,7 @@ function formatGeminiErrorVi(err: unknown, model: string): string {
   if (lower.includes('safety') || lower.includes('prohibited') || lower.includes('blocked')) {
     return 'Gemini từ chối xử lý yêu cầu này theo chính sách an toàn nội dung. Hãy thử câu lệnh khác nhẹ nhàng hơn.';
   }
-  return `Lỗi kết nối Gemini AI: ${raw.slice(0, 180)}`;
+  return `Lỗi kết nối Gemini AI: ${raw.slice(0, 220)}`;
 }
 
 /**
@@ -263,7 +299,8 @@ export interface GeminiEditResult {
 
 /**
  * Executes a Gemini AI image edit directly from the user's browser using their own API key.
- * Uses the modern @google/genai Interactions API.
+ * Uses the modern @google/genai v1 Interactions API with `response_format` (no deprecated `response_modalities`),
+ * opting into `v1beta` only for Nano Banana 3 `v1beta`-exclusive upscale fields.
  */
 export async function runGeminiImageEdit(params: {
   apiKey: string;
@@ -276,29 +313,32 @@ export async function runGeminiImageEdit(params: {
   const { apiKey, model, sourceCanvas, prompt, isUpscaleTask, previousInteractionId } = params;
   const key = apiKey.trim();
   if (!key) {
-    throw new Error('Bạn chưa nhập Gemini API Key. Hãy bấm nút "Cài đặt API Key" ở góc trên để thêm.');
+    throw new Error('Bạn chưa nhập Gemini API Key. Hãy bấm nút "API Key" ở góc trên để thêm.');
   }
 
-  const useV1Beta = model === 'gemini-nano-banana-3';
+  const useNativeUpscaleV1Beta = Boolean(
+    isUpscaleTask && model === 'gemini-nano-banana-3' && !previousInteractionId
+  );
+
   const ai = new GoogleGenAI({
     apiKey: key,
     httpOptions: {
-      ...(useV1Beta ? { apiVersion: 'v1beta' } : {}),
-      timeout: 180_000,
+      ...(useNativeUpscaleV1Beta ? { apiVersion: 'v1beta' } : {}),
+      timeout: 240_000,
     },
   });
 
-  const { base64, mimeType } = canvasToBase64Jpeg(sourceCanvas, 1536);
+  const { base64, mimeType, aspectRatio } = canvasToBase64Jpeg(sourceCanvas, 1600);
+  const imageSize = model === 'gemini-3.1-flash-lite-image' ? '1K' : '2K';
 
   try {
     let interaction;
 
-    // Dedicated native upscale task for Nano Banana 3 (paid tier v1beta)
-    if (isUpscaleTask && model === 'gemini-nano-banana-3' && !previousInteractionId) {
+    if (useNativeUpscaleV1Beta) {
+      // Dedicated native 2K/4K upscale task for Nano Banana 3 (v1beta)
       interaction = await ai.interactions.create({
         model,
         input: [{ type: 'image', mime_type: mimeType, data: base64 }],
-        response_modalities: ['image'],
         generation_config: {
           image_config: { task: 'upscale' },
         } as Record<string, unknown>,
@@ -309,22 +349,30 @@ export async function runGeminiImageEdit(params: {
         } as Record<string, unknown>,
       } as Parameters<typeof ai.interactions.create>[0]);
     } else if (previousInteractionId) {
-      // Multi-turn follow-up refinement on previous Gemini edit
+      // Multi-turn follow-up refinement on previous Gemini edit (stable v1)
       interaction = await ai.interactions.create({
         model,
         previous_interaction_id: previousInteractionId,
-        input: `${IDENTITY_LOCK} ${prompt}`,
-        response_modalities: ['text', 'image'],
+        input: `${REAL_HUMAN_STUDIO_LOCK} ${prompt}`,
+        response_format: {
+          type: 'image',
+          aspect_ratio: aspectRatio,
+          image_size: imageSize,
+        },
       } as Parameters<typeof ai.interactions.create>[0]);
     } else {
-      // Standard text + image-to-image studio edit
+      // Standard text + image-to-image studio edit (stable v1 — no v1beta-only response_modalities!)
       interaction = await ai.interactions.create({
         model,
         input: [
           { type: 'text', text: prompt },
           { type: 'image', mime_type: mimeType, data: base64 },
         ],
-        response_modalities: ['text', 'image'],
+        response_format: {
+          type: 'image',
+          aspect_ratio: aspectRatio,
+          image_size: imageSize,
+        },
       } as Parameters<typeof ai.interactions.create>[0]);
     }
 

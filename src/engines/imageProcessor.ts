@@ -134,19 +134,22 @@ function skinProbability(r: number, g: number, b: number): number {
 }
 
 /**
- * Natural edge-preserving skin smoothing & facial lighting lift.
- * Uses bilateral-like range weight + YCbCr skin probability so eyes, eyebrows, hair & clothes stay razor sharp.
+ * Natural frequency-separation style edge-preserving skin retouching for REAL human portraits.
+ * Smooths uneven blotches/blemishes on skin tones while preserving sharp features (eyes, brows, lashes, hair)
+ * AND re-injecting fine real-skin micro-texture so skin NEVER looks waxy or plastic.
  */
 function applySkinRetouch(
   imgData: ImageData,
   strength: number, // 0..1
-  brightLift: number // 0..0.22
+  brightLift: number // 0..0.18
 ): void {
   if (strength <= 0 && brightLift <= 0) return;
 
   const { data, width, height } = imgData;
-  const blurRadius = Math.max(2, Math.round(Math.min(width, height) * 0.011));
-  const blurred = strength > 0 ? boxBlurRGB(data, width, height, blurRadius) : null;
+  const lowFreqRadius = Math.max(2, Math.round(Math.min(width, height) * 0.011));
+  const fineRadius = Math.max(1, Math.round(Math.min(width, height) * 0.0022));
+  const blurred = strength > 0 ? boxBlurRGB(data, width, height, lowFreqRadius) : null;
+  const microBlur = strength > 0 ? boxBlurRGB(data, width, height, fineRadius) : null;
 
   for (let i = 0; i < data.length; i += 4) {
     const r = data[i];
@@ -158,29 +161,35 @@ function applySkinRetouch(
     let ng = g;
     let nb = b;
 
-    if (blurred && strength > 0 && skinW > 0.02) {
+    if (blurred && microBlur && strength > 0 && skinW > 0.02) {
       const br = blurred[i];
       const bg = blurred[i + 1];
       const bb = blurred[i + 2];
 
-      // Bilateral edge guard: preserve sharp edges (eyes, brows, lips, hair strands)
+      // Bilateral edge guard: preserve sharp boundaries (eyes, lashes, brows, nostrils, lips, hair)
       const diff = (Math.abs(r - br) + Math.abs(g - bg) + Math.abs(b - bb)) / 3;
-      const edgePreserve = Math.exp(-(diff * diff) / (2 * 20 * 20));
-      const mix = strength * 0.68 * skinW * edgePreserve;
+      const edgePreserve = Math.exp(-(diff * diff) / (2 * 18 * 18));
+      const mix = strength * 0.56 * skinW * edgePreserve;
 
-      nr = r + (br - r) * mix;
-      ng = g + (bg - g) * mix;
-      nb = b + (bb - b) * mix;
+      // Re-inject subtle real micro-texture (high-frequency pores) so skin stays 100% authentic, never plastic
+      const poreKeep = 0.34;
+      const hiR = (r - microBlur[i]) * poreKeep;
+      const hiG = (g - microBlur[i + 1]) * poreKeep;
+      const hiB = (b - microBlur[i + 2]) * poreKeep;
+
+      nr = r + (br - r) * mix + hiR * mix;
+      ng = g + (bg - g) * mix + hiG * mix;
+      nb = b + (bb - b) * mix + hiB * mix;
     }
 
     if (brightLift > 0) {
-      // Gentle even studio face lift (slightly stronger on skin, softer overall)
+      // Gentle natural studio lift preserving highlights and natural skin undertone
       const lum = (0.299 * nr + 0.587 * ng + 0.114 * nb) / 255;
-      const shadowWeight = (1 - lum) * (0.55 + 0.45 * skinW);
-      const boost = 1 + brightLift * shadowWeight;
-      nr = nr * boost + brightLift * 14 * skinW;
-      ng = ng * boost + brightLift * 11 * skinW;
-      nb = nb * boost + brightLift * 10 * skinW;
+      const shadowWeight = (1 - lum) * (0.48 + 0.52 * skinW);
+      const boost = 1 + brightLift * 0.85 * shadowWeight;
+      nr = nr * boost + brightLift * 10 * skinW;
+      ng = ng * boost + brightLift * 8 * skinW;
+      nb = nb * boost + brightLift * 7.5 * skinW;
     }
 
     data[i] = clampByte(nr);
@@ -659,7 +668,62 @@ export function mapIdViewportToSource(
 }
 
 /**
- * Composites foreground person over a solid studio ID background with subtle studio radial lighting.
+ * Removes old-background color fringe on semi-transparent hair/shoulder boundary pixels
+ * by pulling boundary RGB toward nearby solid foreground pixels (true studio edge decontamination).
+ */
+function decontaminateForegroundEdges(fgCanvas: HTMLCanvasElement): void {
+  const w = fgCanvas.width;
+  const h = fgCanvas.height;
+  const ctx = fgCanvas.getContext('2d', { willReadFrequently: true })!;
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const data = imgData.data;
+  const orig = new Uint8ClampedArray(data);
+  const step = Math.max(2, Math.round(Math.min(w, h) * 0.005));
+
+  for (let y = step; y < h - step; y++) {
+    for (let x = step; x < w - step; x++) {
+      const p = (y * w + x) * 4;
+      const a = orig[p + 3];
+      // Only process semi-transparent hair/shoulder fringe pixels
+      if (a < 18 || a > 235) continue;
+
+      let sr = 0,
+        sg = 0,
+        sb = 0,
+        cnt = 0;
+      const offsets = [
+        [-step, 0],
+        [step, 0],
+        [0, -step],
+        [0, step],
+        [-step, -step],
+        [step, -step],
+        [-step, step],
+        [step, step],
+      ];
+      for (let k = 0; k < offsets.length; k++) {
+        const np = ((y + offsets[k][1]) * w + (x + offsets[k][0])) * 4;
+        if (orig[np + 3] >= 242) {
+          sr += orig[np];
+          sg += orig[np + 1];
+          sb += orig[np + 2];
+          cnt++;
+        }
+      }
+      if (cnt > 0) {
+        const pull = (1 - a / 255) * 0.72;
+        data[p] = clampByte(orig[p] * (1 - pull) + (sr / cnt) * pull);
+        data[p + 1] = clampByte(orig[p + 1] * (1 - pull) + (sg / cnt) * pull);
+        data[p + 2] = clampByte(orig[p + 2] * (1 - pull) + (sb / cnt) * pull);
+      }
+    }
+  }
+  ctx.putImageData(imgData, 0, 0);
+}
+
+/**
+ * Composites foreground person over a solid studio ID background with hair edge decontamination
+ * and subtle studio radial lighting.
  */
 function buildCutoutCanvas(
   source: HTMLImageElement | HTMLCanvasElement,
@@ -677,13 +741,16 @@ function buildCutoutCanvas(
   const fgCanvas = document.createElement('canvas');
   fgCanvas.width = srcW;
   fgCanvas.height = srcH;
-  const fgCtx = fgCanvas.getContext('2d')!;
+  const fgCtx = fgCanvas.getContext('2d', { willReadFrequently: true })!;
   fgCtx.imageSmoothingEnabled = true;
   fgCtx.imageSmoothingQuality = 'high';
   fgCtx.drawImage(source, 0, 0, srcW, srcH);
   fgCtx.globalCompositeOperation = 'destination-in';
   fgCtx.drawImage(maskCanvas, 0, 0, srcW, srcH);
   fgCtx.globalCompositeOperation = 'source-over';
+
+  // Decontaminate old background color halo along real hair & shoulder edges
+  decontaminateForegroundEdges(fgCanvas);
 
   // Composite onto chosen studio background
   const out = document.createElement('canvas');
