@@ -14,6 +14,7 @@ export default defineConfig({
           vendor: ['react', 'react-dom', 'react-router-dom', 'lucide-react'],
           pdf: ['jspdf'],
           ai: ['@mediapipe/tasks-vision'],
+          gemini: ['@google/genai'],
         },
       },
     },

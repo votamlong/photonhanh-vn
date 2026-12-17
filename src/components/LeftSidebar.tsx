@@ -13,6 +13,7 @@ import type { EditorMode } from '../types/editor';
 
 interface LeftSidebarProps {
   mode: EditorMode;
+  hasGeminiKey: boolean;
   onModeChange: (mode: EditorMode) => void;
   onUploadClick: () => void;
   onWebcamClick: () => void;
@@ -23,6 +24,7 @@ interface LeftSidebarProps {
 
 export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   mode,
+  hasGeminiKey,
   onModeChange,
   onUploadClick,
   onWebcamClick,
@@ -37,19 +39,19 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
         <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2.5 hidden lg:block">
           Chọn chế độ làm việc
         </p>
-        <div className="grid grid-cols-2 lg:grid-cols-1 gap-2.5">
+        <div className="grid grid-cols-3 lg:grid-cols-1 gap-2">
           <button
             type="button"
             onClick={() => onModeChange('id-photo')}
             data-testid="tab-id-photo"
-            className={`group text-left p-3 lg:p-3.5 rounded-xl border-2 transition-all flex items-start gap-3 ${
+            className={`group text-left p-2.5 lg:p-3 rounded-xl border-2 transition-all flex items-start gap-2.5 ${
               mode === 'id-photo'
                 ? 'border-[#2563EB] bg-blue-50/80 shadow-sm'
                 : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
             }`}
           >
             <div
-              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition ${
+              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition ${
                 mode === 'id-photo'
                   ? 'bg-[#2563EB] text-white'
                   : 'bg-slate-100 text-slate-600 group-hover:bg-blue-100 group-hover:text-[#2563EB]'
@@ -60,15 +62,15 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <span
-                  className={`font-bold text-sm leading-tight ${
+                  className={`font-bold text-xs lg:text-sm leading-tight ${
                     mode === 'id-photo' ? 'text-[#1D4ED8]' : 'text-slate-800'
                   }`}
                 >
                   Làm ảnh thẻ 1 chạm
                 </span>
               </div>
-              <p className="text-xs text-slate-500 mt-1 leading-relaxed hidden sm:block">
-                Tách nền xanh/trắng, cắt 2×3, 3×4, 4×6, ghép trang in 300 DPI.
+              <p className="text-[11px] text-slate-500 mt-0.5 leading-snug hidden lg:block">
+                Tách nền, ghép áo sơ mi/vest, cắt 3×4, dàn trang in 300 DPI.
               </p>
             </div>
           </button>
@@ -77,14 +79,14 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
             type="button"
             onClick={() => onModeChange('quick-edit')}
             data-testid="tab-quick-edit"
-            className={`group text-left p-3 lg:p-3.5 rounded-xl border-2 transition-all flex items-start gap-3 ${
+            className={`group text-left p-2.5 lg:p-3 rounded-xl border-2 transition-all flex items-start gap-2.5 ${
               mode === 'quick-edit'
                 ? 'border-[#2563EB] bg-blue-50/80 shadow-sm'
                 : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
             }`}
           >
             <div
-              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition ${
+              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition ${
                 mode === 'quick-edit'
                   ? 'bg-[#2563EB] text-white'
                   : 'bg-slate-100 text-slate-600 group-hover:bg-blue-100 group-hover:text-[#2563EB]'
@@ -95,15 +97,59 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <span
-                  className={`font-bold text-sm leading-tight ${
+                  className={`font-bold text-xs lg:text-sm leading-tight ${
                     mode === 'quick-edit' ? 'text-[#1D4ED8]' : 'text-slate-800'
                   }`}
                 >
                   Chỉnh ảnh nhanh
                 </span>
               </div>
-              <p className="text-xs text-slate-500 mt-1 leading-relaxed hidden sm:block">
-                Tự động làm đẹp, cứu ảnh tối, lọc màu, xóa phông &amp; nén ảnh.
+              <p className="text-[11px] text-slate-500 mt-0.5 leading-snug hidden lg:block">
+                Tự làm đẹp, tẩy mụn, cứu ảnh tối, lọc màu, xóa phông.
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onModeChange('gemini-ai')}
+            data-testid="tab-gemini-ai"
+            className={`group text-left p-2.5 lg:p-3 rounded-xl border-2 transition-all flex items-start gap-2.5 ${
+              mode === 'gemini-ai'
+                ? 'border-indigo-600 bg-indigo-50/80 shadow-sm'
+                : 'border-slate-200 bg-white hover:border-indigo-300 hover:bg-indigo-50/30'
+            }`}
+          >
+            <div
+              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition ${
+                mode === 'gemini-ai'
+                  ? 'bg-indigo-600 text-white'
+                  : 'bg-indigo-50 text-indigo-600 group-hover:bg-indigo-100'
+              }`}
+            >
+              <Sparkles className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span
+                  className={`font-bold text-xs lg:text-sm leading-tight ${
+                    mode === 'gemini-ai' ? 'text-indigo-700' : 'text-slate-800'
+                  }`}
+                >
+                  Studio Gemini AI
+                </span>
+                <span
+                  className={`hidden sm:inline-block px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase ${
+                    hasGeminiKey
+                      ? 'bg-emerald-100 text-emerald-700'
+                      : 'bg-indigo-100 text-indigo-700'
+                  }`}
+                >
+                  {hasGeminiKey ? 'Sẵn sàng' : 'Pro'}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500 mt-0.5 leading-snug hidden lg:block">
+                Thay vest/áo dài siêu thật, phục chế ảnh cũ, xóa bóng kính.
               </p>
             </div>
           </button>

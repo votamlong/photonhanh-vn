@@ -1,5 +1,5 @@
 import { FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision';
-import type { SegmentationResult } from '../types/editor';
+import type { MaskBrushStroke, SegmentationResult } from '../types/editor';
 
 let segmenterPromise: Promise<ImageSegmenter | null> | null = null;
 let lastLoadStatus: 'idle' | 'loading' | 'ready' | 'fallback' = 'idle';
@@ -409,12 +409,13 @@ export function boxBlurAlpha(
 }
 
 /**
- * Refines segmentation mask according to hairSmooth (0..100).
+ * Refines segmentation mask according to hairSmooth (0..100) and optional manual brush strokes.
  * Higher hairSmooth increases edge feathering + gentle choke to eliminate colored fringe halos.
  */
 export function refineAlphaMask(
   seg: SegmentationResult,
-  hairSmooth: number
+  hairSmooth: number,
+  manualStrokes?: MaskBrushStroke[]
 ): HTMLCanvasElement {
   const { width, height, mask } = seg;
   const smoothNorm = Math.max(0, Math.min(1, hairSmooth / 100));
@@ -451,6 +452,44 @@ export function refineAlphaMask(
   }
 
   ctx.putImageData(imgData, 0, 0);
+
+  // Apply user's manual keep/erase touch-up brush strokes directly on the alpha mask
+  if (manualStrokes && manualStrokes.length > 0) {
+    const minSide = Math.min(width, height);
+    for (const stroke of manualStrokes) {
+      if (stroke.points.length === 0) continue;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = Math.max(4, stroke.radius * 2 * minSide);
+      ctx.filter = `blur(${Math.max(1, Math.round(stroke.radius * minSide * 0.25))}px)`;
+      if (stroke.mode === 'keep') {
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.strokeStyle = 'rgba(255,255,255,1)';
+        ctx.fillStyle = 'rgba(255,255,255,1)';
+      } else {
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.strokeStyle = 'rgba(0,0,0,1)';
+        ctx.fillStyle = 'rgba(0,0,0,1)';
+      }
+
+      if (stroke.points.length === 1) {
+        const pt = stroke.points[0];
+        ctx.beginPath();
+        ctx.arc(pt.x * width, pt.y * height, Math.max(2, stroke.radius * minSide), 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(stroke.points[0].x * width, stroke.points[0].y * height);
+        for (let k = 1; k < stroke.points.length; k++) {
+          ctx.lineTo(stroke.points[k].x * width, stroke.points[k].y * height);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
   return canvas;
 }
 

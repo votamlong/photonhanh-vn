@@ -1,4 +1,4 @@
-export type EditorMode = 'id-photo' | 'quick-edit';
+export type EditorMode = 'id-photo' | 'quick-edit' | 'gemini-ai';
 
 export type IdSizePreset = '2x3' | '3x4' | '4x6' | '3.5x4.5';
 
@@ -69,6 +69,47 @@ export const ID_BG_COLORS: BgColorPreset[] = [
 ];
 
 export type SkinPreset = 'original' | 'light' | 'natural';
+
+export type AttireId =
+  | 'none'
+  | 'shirt-male'
+  | 'vest-male'
+  | 'vest-female'
+  | 'shirt-female'
+  | 'aodai-female';
+
+export interface AttireSpec {
+  id: AttireId;
+  label: string;
+  subtitle: string;
+}
+
+export const STUDIO_ATTIRES: AttireSpec[] = [
+  { id: 'none', label: 'Giữ áo gốc', subtitle: 'Không ghép' },
+  { id: 'shirt-male', label: 'Sơ mi Nam', subtitle: 'Trắng cổ bẻ' },
+  { id: 'vest-male', label: 'Vest Nam', subtitle: 'Vest đen + Cà vạt' },
+  { id: 'vest-female', label: 'Vest Nữ', subtitle: 'Thanh lịch' },
+  { id: 'shirt-female', label: 'Sơ mi Nữ', subtitle: 'Trắng công sở' },
+  { id: 'aodai-female', label: 'Áo dài trắng', subtitle: 'Học sinh / SV' },
+];
+
+export type CanvasToolMode = 'pan' | 'blemish' | 'mask-keep' | 'mask-erase';
+
+export interface BlemishSpot {
+  /** Normalized 0..1 on rendered ID / source frame */
+  x: number;
+  y: number;
+  /** Normalized radius relative to min(width, height) */
+  r: number;
+}
+
+export interface MaskBrushStroke {
+  mode: 'keep' | 'erase';
+  /** Normalized radius relative to min(width, height) */
+  radius: number;
+  /** Points in normalized 0..1 coordinates of the segmentation mask */
+  points: Array<{ x: number; y: number }>;
+}
 
 export type PaperSizeId = '10x15' | 'A5' | 'A4';
 
@@ -156,6 +197,16 @@ export interface IdPhotoState {
   bgColor: string;
   hairSmooth: number;
   skinPreset: SkinPreset;
+  /** Pro studio portrait controls */
+  removeYellowCast: boolean;
+  studioLight: number;
+  whitenTeethEyes: number;
+  blushWarmth: number;
+  /** Instant studio attire overlay */
+  attireId: AttireId;
+  attireY: number;
+  attireScale: number;
+  /** Orientation & framing */
   rotation90: number;
   fineRotation: number;
   flipH: boolean;
@@ -168,12 +219,14 @@ export interface IdPhotoState {
 export interface QuickEditState {
   autoEnhanced: boolean;
   fixPreset: QuickFixId;
+  removeYellowCast: boolean;
   brightness: number;
   contrast: number;
   saturation: number;
   warmth: number;
   skinSmooth: number;
   sharpen: number;
+  whiteBorder: boolean;
   filter: QuickFilterId;
   bgBlurEnabled: boolean;
   bgBlurAmount: number;
@@ -190,6 +243,8 @@ export interface EditorState {
   mode: EditorMode;
   idPhoto: IdPhotoState;
   quickEdit: QuickEditState;
+  blemishSpots: BlemishSpot[];
+  maskStrokes: MaskBrushStroke[];
 }
 
 export const DEFAULT_ID_PHOTO_STATE: IdPhotoState = {
@@ -198,6 +253,13 @@ export const DEFAULT_ID_PHOTO_STATE: IdPhotoState = {
   bgColor: '#0066CC',
   hairSmooth: 45,
   skinPreset: 'original',
+  removeYellowCast: false,
+  studioLight: 0,
+  whitenTeethEyes: 0,
+  blushWarmth: 0,
+  attireId: 'none',
+  attireY: 0,
+  attireScale: 1,
   rotation90: 0,
   fineRotation: 0,
   flipH: false,
@@ -210,12 +272,14 @@ export const DEFAULT_ID_PHOTO_STATE: IdPhotoState = {
 export const DEFAULT_QUICK_EDIT_STATE: QuickEditState = {
   autoEnhanced: false,
   fixPreset: 'none',
+  removeYellowCast: false,
   brightness: 0,
   contrast: 0,
   saturation: 0,
   warmth: 0,
   skinSmooth: 0,
   sharpen: 0,
+  whiteBorder: false,
   filter: 'none',
   bgBlurEnabled: false,
   bgBlurAmount: 55,
@@ -239,6 +303,8 @@ export const DEFAULT_EDITOR_STATE: EditorState = {
   mode: 'id-photo',
   idPhoto: DEFAULT_ID_PHOTO_STATE,
   quickEdit: DEFAULT_QUICK_EDIT_STATE,
+  blemishSpots: [],
+  maskStrokes: [],
 };
 
 export interface SegmentationResult {
@@ -253,3 +319,60 @@ export interface SegmentationResult {
 
 export type ExportFormat = 'jpg' | 'png' | 'pdf';
 export type SizeLimitPreset = 'none' | '2mb' | '500kb';
+
+export type GeminiImageModelId =
+  | 'gemini-nano-banana-2.1'
+  | 'gemini-3.1-flash-lite-image'
+  | 'gemini-nano-banana-3'
+  | 'gemini-3-pro-image';
+
+export interface GeminiModelOption {
+  id: GeminiImageModelId;
+  label: string;
+  badge: string;
+  desc: string;
+  supportsUpscaleTask?: boolean;
+}
+
+export const GEMINI_IMAGE_MODELS: GeminiModelOption[] = [
+  {
+    id: 'gemini-nano-banana-2.1',
+    label: 'Nano Banana 2.1 (Khuyên dùng)',
+    badge: 'Cân bằng',
+    desc: 'Chỉnh ảnh chân dung, thay áo, phục chế cực tự nhiên & nhanh',
+  },
+  {
+    id: 'gemini-3.1-flash-lite-image',
+    label: 'Nano Banana 2 Lite',
+    badge: 'Siêu nhanh',
+    desc: 'Tốc độ nhanh nhất, tiết kiệm hạn mức API tối đa',
+  },
+  {
+    id: 'gemini-nano-banana-3',
+    label: 'Nano Banana 3 (Cao cấp)',
+    badge: 'Pro 2K/4K',
+    desc: 'Độ nét cao nhất, hỗ trợ Upscale 4K trực tiếp (API Key trả phí)',
+    supportsUpscaleTask: true,
+  },
+  {
+    id: 'gemini-3-pro-image',
+    label: 'Nano Banana Pro',
+    badge: 'Studio',
+    desc: 'Xử lý ánh sáng, phục chế ảnh cũ & chi tiết khó chuyên sâu',
+  },
+];
+
+export interface GeminiSettings {
+  apiKey: string;
+  model: GeminiImageModelId;
+}
+
+export interface AiHistoryVersion {
+  id: string;
+  label: string;
+  blob: Blob;
+  previewUrl: string;
+  interactionId?: string;
+  model: string;
+  createdAt: number;
+}

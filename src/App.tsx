@@ -5,13 +5,18 @@ import { LeftSidebar } from './components/LeftSidebar';
 import { CenterCanvas } from './components/CenterCanvas';
 import { IdPhotoPanel } from './components/IdPhotoPanel';
 import { QuickEditPanel } from './components/QuickEditPanel';
+import { GeminiStudioPanel } from './components/GeminiStudioPanel';
+import { GeminiKeyModal } from './components/GeminiKeyModal';
 import { PrintSheetModal } from './components/PrintSheetModal';
 import { ExportModal } from './components/ExportModal';
 import { WebcamModal } from './components/WebcamModal';
 import type {
+  AiHistoryVersion,
+  CanvasToolMode,
   CropAspectId,
   EditorMode,
   EditorState,
+  GeminiSettings,
   IdPhotoState,
   NormalizedCropRect,
   QuickEditState,
@@ -26,10 +31,17 @@ import {
 import {
   computeAutoEnhanceValues,
   createPreviewCanvas,
+  mapIdViewportToSource,
   renderIdPhotoCanvas,
   renderQuickEditCanvas,
 } from './engines/imageProcessor';
 import { computeAutoIdFraming, segmentPortrait } from './engines/segmentation';
+import {
+  GEMINI_STUDIO_PRESETS,
+  loadGeminiSettings,
+  runGeminiImageEdit,
+  saveGeminiSettings,
+} from './engines/geminiStudio';
 import {
   createSamplePortraitBlob,
   loadEditorState,
@@ -77,6 +89,8 @@ export default function App() {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const fullImageRef = useRef<HTMLImageElement | null>(null);
+  /** Original uploaded image before any Gemini AI generations, used for Before/After comparison */
+  const firstOriginalProxyRef = useRef<HTMLCanvasElement | null>(null);
   const previewProxyRef = useRef<HTMLCanvasElement | null>(null);
   const segCacheRef = useRef<SegmentationResult | null>(null);
 
@@ -98,10 +112,24 @@ export default function App() {
             ...(saved.quickEdit?.watermark ?? {}),
           },
         },
+        blemishSpots: Array.isArray(saved.blemishSpots) ? saved.blemishSpots : [],
+        maskStrokes: Array.isArray(saved.maskStrokes) ? saved.maskStrokes : [],
       };
     }
     return DEFAULT_EDITOR_STATE;
   });
+
+  // Interactive brush state
+  const [canvasTool, setCanvasTool] = useState<CanvasToolMode>('pan');
+  const [brushSize, setBrushSize] = useState<number>(18);
+
+  // Gemini AI Studio state (BYOK)
+  const [geminiSettings, setGeminiSettings] = useState<GeminiSettings>(() => loadGeminiSettings());
+  const [showGeminiKeyModal, setShowGeminiKeyModal] = useState(false);
+  const [isRunningGemini, setIsRunningGemini] = useState(false);
+  const [geminiError, setGeminiError] = useState<string | null>(null);
+  const [aiHistory, setAiHistory] = useState<AiHistoryVersion[]>([]);
+  const [activeInteractionId, setActiveInteractionId] = useState<string | undefined>(undefined);
 
   // Undo/Redo history stack
   const [history, setHistory] = useState<EditorState[]>([]);
@@ -124,13 +152,15 @@ export default function App() {
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 3500);
   }, []);
 
-  // Sync HashRouter route with editor mode (#/anh-the and #/chinh-anh)
+  // Sync HashRouter route with editor mode (#/anh-the, #/chinh-anh, #/gemini-ai)
   useEffect(() => {
     if (location.pathname === '/chinh-anh' && state.mode !== 'quick-edit') {
       setState((prev) => ({ ...prev, mode: 'quick-edit' }));
+    } else if (location.pathname === '/gemini-ai' && state.mode !== 'gemini-ai') {
+      setState((prev) => ({ ...prev, mode: 'gemini-ai' }));
     } else if (location.pathname === '/anh-the' && state.mode !== 'id-photo') {
       setState((prev) => ({ ...prev, mode: 'id-photo' }));
     }
@@ -138,8 +168,15 @@ export default function App() {
 
   const handleModeChange = useCallback(
     (nextMode: EditorMode) => {
+      setCanvasTool('pan');
       setState((prev) => ({ ...prev, mode: nextMode }));
-      navigate(nextMode === 'id-photo' ? '/anh-the' : '/chinh-anh', { replace: true });
+      const targetPath =
+        nextMode === 'id-photo'
+          ? '/anh-the'
+          : nextMode === 'quick-edit'
+            ? '/chinh-anh'
+            : '/gemini-ai';
+      navigate(targetPath, { replace: true });
     },
     [navigate]
   );
@@ -149,24 +186,40 @@ export default function App() {
     saveEditorState(state);
   }, [state]);
 
-  const pushHistory = useCallback((nextState: EditorState) => {
-    setHistory((prev) => {
-      const sliced = prev.slice(0, historyIdx + 1);
-      const updated = [...sliced, nextState].slice(-MAX_HISTORY);
-      setHistoryIdx(updated.length - 1);
-      return updated;
-    });
-  }, [historyIdx]);
+  const pushHistory = useCallback(
+    (nextState: EditorState) => {
+      setHistory((prev) => {
+        const sliced = prev.slice(0, historyIdx + 1);
+        const updated = [...sliced, nextState].slice(-MAX_HISTORY);
+        setHistoryIdx(updated.length - 1);
+        return updated;
+      });
+    },
+    [historyIdx]
+  );
 
-  // Apply a brand new image (from upload, drop, paste, webcam, sample, or session restore)
+  // Apply a brand new image (upload, drop, paste, webcam, sample, session restore, or AI output)
   const applyNewImageBlob = useCallback(
-    async (blob: Blob, name: string, isRestored = false) => {
+    async (
+      blob: Blob,
+      name: string,
+      opts?: { isRestored?: boolean; isAiOutput?: boolean }
+    ) => {
+      const isRestored = opts?.isRestored ?? false;
+      const isAiOutput = opts?.isAiOutput ?? false;
       try {
         const img = await loadImageFromBlob(blob);
         fullImageRef.current = img;
-        previewProxyRef.current = createPreviewCanvas(img, 960);
+        const newProxy = createPreviewCanvas(img, 960);
+        previewProxyRef.current = newProxy;
+        if (!isAiOutput) {
+          firstOriginalProxyRef.current = newProxy;
+          setAiHistory([]);
+          setActiveInteractionId(undefined);
+        }
         segCacheRef.current = null;
         setSegEngine(null);
+        setCanvasTool('pan');
         setImageName(name);
         setImageDims({ w: img.naturalWidth, h: img.naturalHeight });
 
@@ -176,11 +229,15 @@ export default function App() {
             mode: state.mode,
             idPhoto: { ...DEFAULT_ID_PHOTO_STATE },
             quickEdit: { ...DEFAULT_QUICK_EDIT_STATE },
+            blemishSpots: [],
+            maskStrokes: [],
           };
           setState(freshState);
           setHistory([freshState]);
           setHistoryIdx(0);
-          showToast(`Đã tải ảnh "${name}" (${img.naturalWidth}×${img.naturalHeight} px)`);
+          if (!isAiOutput) {
+            showToast(`Đã tải ảnh "${name}" (${img.naturalWidth}×${img.naturalHeight} px)`);
+          }
         } else {
           setHistory([state]);
           setHistoryIdx(0);
@@ -200,7 +257,7 @@ export default function App() {
     let mounted = true;
     loadSessionImage().then((rec) => {
       if (mounted && rec?.blob) {
-        applyNewImageBlob(rec.blob, rec.name, true);
+        applyNewImageBlob(rec.blob, rec.name, { isRestored: true });
       }
     });
     return () => {
@@ -286,7 +343,14 @@ export default function App() {
     if (needsMask && !segCacheRef.current && !isSegmenting) {
       ensureSegmentation().then(() => setImageVersion((v) => v + 1));
     }
-  }, [state.mode, state.idPhoto.bgRemoved, state.quickEdit.bgBlurEnabled, imageVersion, isSegmenting, ensureSegmentation]);
+  }, [
+    state.mode,
+    state.idPhoto.bgRemoved,
+    state.quickEdit.bgBlurEnabled,
+    imageVersion,
+    isSegmenting,
+    ensureSegmentation,
+  ]);
 
   // Live Preview Render Loop (runs on lightweight previewProxyRef for instant zero-lag slider updates!)
   useEffect(() => {
@@ -300,7 +364,6 @@ export default function App() {
     const frameId = window.requestAnimationFrame(() => {
       if (state.mode === 'id-photo') {
         const spec = ID_SIZE_SPECS[state.idPhoto.sizeId];
-        // Preview at crisp height ~640px preserving exact ID aspect ratio
         const previewH = 640;
         const previewW = Math.round(previewH * (spec.widthMm / spec.heightMm));
 
@@ -309,14 +372,21 @@ export default function App() {
           state.idPhoto,
           segCacheRef.current,
           previewW,
-          previewH
+          previewH,
+          state.blemishSpots,
+          state.maskStrokes
         );
         const origFramed = renderIdPhotoCanvas(
-          proxy,
+          firstOriginalProxyRef.current ?? proxy,
           {
             ...state.idPhoto,
             bgRemoved: false,
             skinPreset: 'original',
+            attireId: 'none',
+            removeYellowCast: false,
+            studioLight: 0,
+            whitenTeethEyes: 0,
+            blushWarmth: 0,
           },
           null,
           previewW,
@@ -324,15 +394,17 @@ export default function App() {
         );
         setRenderedCanvas(processed);
         setOriginalCompareCanvas(origFramed);
-      } else {
+      } else if (state.mode === 'quick-edit') {
         const processed = renderQuickEditCanvas(
           proxy,
           state.quickEdit,
           segCacheRef.current,
-          !state.quickEdit.cropMode
+          !state.quickEdit.cropMode,
+          state.blemishSpots,
+          state.maskStrokes
         );
         const origPreview = renderQuickEditCanvas(
-          proxy,
+          firstOriginalProxyRef.current ?? proxy,
           {
             ...DEFAULT_QUICK_EDIT_STATE,
             rotation90: state.quickEdit.rotation90,
@@ -346,6 +418,10 @@ export default function App() {
         );
         setRenderedCanvas(processed);
         setOriginalCompareCanvas(origPreview);
+      } else {
+        // Gemini AI Studio mode: show current crisp active image & allow Before/After vs original
+        setRenderedCanvas(proxy);
+        setOriginalCompareCanvas(firstOriginalProxyRef.current ?? proxy);
       }
     });
 
@@ -381,6 +457,107 @@ export default function App() {
     [pushHistory]
   );
 
+  // Interactive Blemish Spot Tap handler
+  const handleTapBlemish = useCallback(
+    (normX: number, normY: number) => {
+      const proxy = previewProxyRef.current;
+      const curCanvas = renderedCanvas;
+      if (!proxy || !curCanvas) return;
+
+      let srcPt = { x: normX, y: normY };
+      if (state.mode === 'id-photo') {
+        srcPt = mapIdViewportToSource(
+          normX,
+          normY,
+          state.idPhoto,
+          curCanvas.width,
+          curCanvas.height,
+          proxy.width,
+          proxy.height
+        );
+      }
+
+      const normRadius = brushSize / Math.max(240, Math.min(curCanvas.width, curCanvas.height));
+      setState((prev) => {
+        const next: EditorState = {
+          ...prev,
+          blemishSpots: [...prev.blemishSpots, { x: srcPt.x, y: srcPt.y, r: normRadius }],
+        };
+        pushHistory(next);
+        return next;
+      });
+    },
+    [renderedCanvas, state.mode, state.idPhoto, brushSize, pushHistory]
+  );
+
+  // Interactive Manual Mask Refine Stroke handlers
+  const mapPointForMask = useCallback(
+    (normX: number, normY: number) => {
+      const proxy = previewProxyRef.current;
+      const curCanvas = renderedCanvas;
+      if (!proxy || !curCanvas) return { x: normX, y: normY };
+      if (state.mode === 'id-photo') {
+        return mapIdViewportToSource(
+          normX,
+          normY,
+          state.idPhoto,
+          curCanvas.width,
+          curCanvas.height,
+          proxy.width,
+          proxy.height
+        );
+      }
+      return { x: normX, y: normY };
+    },
+    [renderedCanvas, state.mode, state.idPhoto]
+  );
+
+  const handleMaskStrokeStart = useCallback(
+    (normX: number, normY: number) => {
+      if (canvasTool !== 'mask-keep' && canvasTool !== 'mask-erase') return;
+      const curCanvas = renderedCanvas;
+      if (!curCanvas) return;
+      const pt = mapPointForMask(normX, normY);
+      const normRadius = brushSize / Math.max(240, Math.min(curCanvas.width, curCanvas.height));
+      setState((prev) => ({
+        ...prev,
+        maskStrokes: [
+          ...prev.maskStrokes,
+          {
+            mode: canvasTool === 'mask-keep' ? 'keep' : 'erase',
+            radius: normRadius,
+            points: [pt],
+          },
+        ],
+      }));
+    },
+    [canvasTool, renderedCanvas, mapPointForMask, brushSize]
+  );
+
+  const handleMaskStrokeMove = useCallback(
+    (normX: number, normY: number) => {
+      const pt = mapPointForMask(normX, normY);
+      setState((prev) => {
+        if (prev.maskStrokes.length === 0) return prev;
+        const updated = [...prev.maskStrokes];
+        const last = updated[updated.length - 1];
+        updated[updated.length - 1] = {
+          ...last,
+          points: [...last.points, pt],
+        };
+        return { ...prev, maskStrokes: updated };
+      });
+    },
+    [mapPointForMask]
+  );
+
+  const handleMaskStrokeEnd = useCallback(() => {
+    setState((prev) => {
+      pushHistory(prev);
+      return prev;
+    });
+  }, [pushHistory]);
+
   // Trigger 1-click AI background removal + auto-framing in ID photo mode
   const handleTriggerBgRemove = useCallback(
     async (targetColor?: string) => {
@@ -391,7 +568,6 @@ export default function App() {
       const spec = ID_SIZE_SPECS[state.idPhoto.sizeId];
       const proxy = previewProxyRef.current;
 
-      // Auto-center face the very first time background is removed if user hasn't moved pan/zoom yet
       let autoFramePatch: Partial<IdPhotoState> = {};
       if (
         !state.idPhoto.bgRemoved &&
@@ -502,6 +678,136 @@ export default function App() {
     [state.quickEdit.rotation90, updateQuickEdit]
   );
 
+  // Gemini AI Studio: Save settings
+  const handleSaveGeminiSettings = useCallback(
+    (next: GeminiSettings) => {
+      setGeminiSettings(next);
+      saveGeminiSettings(next);
+      setGeminiError(null);
+      showToast(
+        next.apiKey
+          ? `Đã lưu Gemini API Key (Model: ${next.model})`
+          : 'Đã xóa Gemini API Key khỏi trình duyệt.'
+      );
+    },
+    [showToast]
+  );
+
+  // Gemini AI Studio: Execute Preset or Custom Prompt
+  const executeGeminiEdit = useCallback(
+    async (opts: {
+      label: string;
+      prompt: string;
+      isUpscaleTask?: boolean;
+      continueConversation?: boolean;
+    }) => {
+      if (!geminiSettings.apiKey.trim()) {
+        setShowGeminiKeyModal(true);
+        return;
+      }
+      const img = fullImageRef.current;
+      if (!img) return;
+
+      setIsRunningGemini(true);
+      setGeminiError(null);
+      setAiStatusMsg(`Gemini AI (${geminiSettings.model}) đang xử lý: ${opts.label}...`);
+
+      try {
+        // Prepare source canvas from the current full-res active image
+        const srcCanvas = document.createElement('canvas');
+        srcCanvas.width = img.naturalWidth;
+        srcCanvas.height = img.naturalHeight;
+        srcCanvas.getContext('2d')!.drawImage(img, 0, 0);
+
+        // Save initial original version into AI History the first time AI runs
+        if (aiHistory.length === 0) {
+          const origBlob = await new Promise<Blob>((resolve) =>
+            srcCanvas.toBlob((b) => resolve(b!), 'image/jpeg', 0.92)
+          );
+          setAiHistory([
+            {
+              id: 'orig',
+              label: 'Ảnh gốc ban đầu',
+              blob: origBlob,
+              previewUrl: URL.createObjectURL(origBlob),
+              model: 'original',
+              createdAt: Date.now() - 1000,
+            },
+          ]);
+        }
+
+        const result = await runGeminiImageEdit({
+          apiKey: geminiSettings.apiKey,
+          model: geminiSettings.model,
+          sourceCanvas: srcCanvas,
+          prompt: opts.prompt,
+          isUpscaleTask: opts.isUpscaleTask,
+          previousInteractionId: opts.continueConversation ? activeInteractionId : undefined,
+        });
+
+        const previewUrl = URL.createObjectURL(result.blob);
+        const versionItem: AiHistoryVersion = {
+          id: `ai-${Date.now()}`,
+          label: opts.label,
+          blob: result.blob,
+          previewUrl,
+          interactionId: result.interactionId,
+          model: result.modelUsed,
+          createdAt: Date.now(),
+        };
+
+        setAiHistory((prev) => [...prev, versionItem]);
+        setActiveInteractionId(result.interactionId);
+
+        await applyNewImageBlob(result.blob, `GeminiAI-${opts.label.slice(0, 22)}.png`, {
+          isAiOutput: true,
+        });
+        showToast(`Gemini AI đã hoàn tất: ${opts.label}!`);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Có lỗi xảy ra khi gọi Gemini AI.';
+        setGeminiError(msg);
+      } finally {
+        setIsRunningGemini(false);
+        setAiStatusMsg('');
+      }
+    },
+    [geminiSettings, aiHistory.length, activeInteractionId, applyNewImageBlob, showToast]
+  );
+
+  const handleRunGeminiPreset = useCallback(
+    (presetId: string) => {
+      const preset = GEMINI_STUDIO_PRESETS.find((p) => p.id === presetId);
+      if (!preset) return;
+      executeGeminiEdit({
+        label: preset.label,
+        prompt: preset.prompt,
+        isUpscaleTask: preset.isUpscaleTask,
+        continueConversation: false,
+      });
+    },
+    [executeGeminiEdit]
+  );
+
+  const handleRunGeminiCustom = useCallback(
+    (promptText: string, continueConversation: boolean) => {
+      executeGeminiEdit({
+        label: promptText.slice(0, 26),
+        prompt: `Edit this photo according to the user's Vietnamese instruction while faithfully preserving the person's facial identity and natural photographic realism: "${promptText}"`,
+        continueConversation,
+      });
+    },
+    [executeGeminiEdit]
+  );
+
+  const handleSelectAiVersion = useCallback(
+    async (ver: AiHistoryVersion) => {
+      setActiveInteractionId(ver.interactionId);
+      await applyNewImageBlob(ver.blob, `${ver.label}.png`, { isAiOutput: true });
+      showToast(`Đã chuyển về phiên bản: ${ver.label}`);
+    },
+    [applyNewImageBlob, showToast]
+  );
+
   // Undo / Redo / Reset
   const handleUndo = useCallback(() => {
     if (historyIdx > 0) {
@@ -520,10 +826,13 @@ export default function App() {
   }, [history, historyIdx]);
 
   const handleReset = useCallback(() => {
+    setCanvasTool('pan');
     const resetState: EditorState = {
       mode: state.mode,
       idPhoto: state.mode === 'id-photo' ? { ...DEFAULT_ID_PHOTO_STATE } : state.idPhoto,
       quickEdit: state.mode === 'quick-edit' ? { ...DEFAULT_QUICK_EDIT_STATE } : state.quickEdit,
+      blemishSpots: [],
+      maskStrokes: [],
     };
     setState(resetState);
     pushHistory(resetState);
@@ -540,9 +849,11 @@ export default function App() {
       state.idPhoto,
       segCacheRef.current,
       spec.pxWidth300,
-      spec.pxHeight300
+      spec.pxHeight300,
+      state.blemishSpots,
+      state.maskStrokes
     );
-  }, [state.idPhoto]);
+  }, [state.idPhoto, state.blemishSpots, state.maskStrokes]);
 
   const renderFullResActiveCanvas = useCallback((): HTMLCanvasElement | null => {
     const img = fullImageRef.current;
@@ -550,8 +861,23 @@ export default function App() {
     if (state.mode === 'id-photo') {
       return renderFullResIdPhoto();
     }
-    return renderQuickEditCanvas(img, state.quickEdit, segCacheRef.current, true);
-  }, [state.mode, state.quickEdit, renderFullResIdPhoto]);
+    if (state.mode === 'quick-edit') {
+      return renderQuickEditCanvas(
+        img,
+        state.quickEdit,
+        segCacheRef.current,
+        true,
+        state.blemishSpots,
+        state.maskStrokes
+      );
+    }
+    // Gemini AI mode: export current crisp AI/active image at full resolution
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth;
+    c.height = img.naturalHeight;
+    c.getContext('2d')!.drawImage(img, 0, 0);
+    return c;
+  }, [state.mode, state.quickEdit, state.blemishSpots, state.maskStrokes, renderFullResIdPhoto]);
 
   const handleLoadSample = useCallback(async () => {
     const blob = await createSamplePortraitBlob();
@@ -559,6 +885,7 @@ export default function App() {
   }, [applyNewImageBlob]);
 
   const hasImage = Boolean(fullImageRef.current && imageDims);
+  const hasGeminiKey = Boolean(geminiSettings.apiKey.trim());
 
   return (
     <div className="h-screen flex flex-col bg-[#F1F5F9] overflow-hidden">
@@ -582,11 +909,13 @@ export default function App() {
         hasImage={hasImage}
         canUndo={historyIdx > 0}
         canRedo={historyIdx < history.length - 1}
+        hasGeminiKey={hasGeminiKey}
         onUndo={handleUndo}
         onRedo={handleRedo}
         onReset={handleReset}
         onUploadClick={() => fileInputRef.current?.click()}
         onWebcamClick={() => setShowWebcamModal(true)}
+        onOpenGeminiKey={() => setShowGeminiKeyModal(true)}
         onExportClick={() => setShowExportModal(true)}
         onPrintSheetClick={() => setShowPrintModal(true)}
       />
@@ -596,6 +925,7 @@ export default function App() {
         {/* Left: Mode Tabs & Quick Sources */}
         <LeftSidebar
           mode={state.mode}
+          hasGeminiKey={hasGeminiKey}
           onModeChange={handleModeChange}
           onUploadClick={() => fileInputRef.current?.click()}
           onWebcamClick={() => setShowWebcamModal(true)}
@@ -612,7 +942,9 @@ export default function App() {
           originalCanvas={originalCompareCanvas}
           idState={state.idPhoto}
           quickState={state.quickEdit}
-          isProcessingAI={isSegmenting}
+          canvasTool={canvasTool}
+          brushSize={brushSize}
+          isProcessingAI={isSegmenting || isRunningGemini}
           aiStatusMessage={aiStatusMsg}
           onUploadFile={(file) => applyNewImageBlob(file, file.name)}
           onUploadClick={() => fileInputRef.current?.click()}
@@ -622,6 +954,11 @@ export default function App() {
           onToggleGuide={() => updateIdPhoto({ showGuide: !state.idPhoto.showGuide }, false)}
           onAutoCenterFace={handleAutoCenterFace}
           onUpdateCropRect={(cropRect) => updateQuickEdit({ cropRect }, false)}
+          onCanvasToolChange={setCanvasTool}
+          onTapBlemish={handleTapBlemish}
+          onMaskStrokeStart={handleMaskStrokeStart}
+          onMaskStrokeMove={handleMaskStrokeMove}
+          onMaskStrokeEnd={handleMaskStrokeEnd}
         />
 
         {/* Right: Mode-Specific Friendly Controls */}
@@ -631,20 +968,67 @@ export default function App() {
             state={state.idPhoto}
             isSegmenting={isSegmenting}
             segEngine={segEngine}
+            canvasTool={canvasTool}
+            brushSize={brushSize}
+            blemishCount={state.blemishSpots.length}
+            maskStrokeCount={state.maskStrokes.length}
+            onCanvasToolChange={setCanvasTool}
+            onBrushSizeChange={setBrushSize}
+            onClearBlemishes={() => {
+              setState((prev) => {
+                const next = { ...prev, blemishSpots: [] };
+                pushHistory(next);
+                return next;
+              });
+            }}
+            onClearMaskStrokes={() => {
+              setState((prev) => {
+                const next = { ...prev, maskStrokes: [] };
+                pushHistory(next);
+                return next;
+              });
+            }}
             onUpdate={updateIdPhoto}
             onTriggerBgRemove={handleTriggerBgRemove}
             onAutoCenterFace={handleAutoCenterFace}
             onOpenPrintSheet={() => setShowPrintModal(true)}
+            onOpenGeminiTab={() => handleModeChange('gemini-ai')}
           />
-        ) : (
+        ) : state.mode === 'quick-edit' ? (
           <QuickEditPanel
             hasImage={hasImage}
             state={state.quickEdit}
             isSegmenting={isSegmenting}
+            canvasTool={canvasTool}
+            brushSize={brushSize}
+            blemishCount={state.blemishSpots.length}
+            onCanvasToolChange={setCanvasTool}
+            onBrushSizeChange={setBrushSize}
+            onClearBlemishes={() => {
+              setState((prev) => {
+                const next = { ...prev, blemishSpots: [] };
+                pushHistory(next);
+                return next;
+              });
+            }}
             onUpdate={updateQuickEdit}
             onAutoEnhance={handleAutoEnhance}
             onToggleBgBlur={handleToggleBgBlur}
             onSelectCropAspect={handleSelectCropAspect}
+          />
+        ) : (
+          <GeminiStudioPanel
+            hasImage={hasImage}
+            settings={geminiSettings}
+            isRunningAI={isRunningGemini}
+            aiError={geminiError}
+            aiHistory={aiHistory}
+            activeInteractionId={activeInteractionId}
+            onOpenKeyModal={() => setShowGeminiKeyModal(true)}
+            onRunPreset={handleRunGeminiPreset}
+            onRunCustomPrompt={handleRunGeminiCustom}
+            onSelectHistoryVersion={handleSelectAiVersion}
+            onSendToIdPhotoMode={() => handleModeChange('id-photo')}
           />
         )}
       </div>
@@ -658,6 +1042,14 @@ export default function App() {
           {toast}
         </div>
       )}
+
+      {/* Gemini API Key Settings Modal */}
+      <GeminiKeyModal
+        isOpen={showGeminiKeyModal}
+        onClose={() => setShowGeminiKeyModal(false)}
+        settings={geminiSettings}
+        onSave={handleSaveGeminiSettings}
+      />
 
       {/* Print Sheet Modal (300 DPI JPG / PDF) */}
       <PrintSheetModal

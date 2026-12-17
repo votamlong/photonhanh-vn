@@ -3,6 +3,7 @@ import {
   Camera,
   Download,
   ImagePlus,
+  KeyRound,
   Printer,
   Redo2,
   RotateCcw,
@@ -16,11 +17,13 @@ interface TopBarProps {
   hasImage: boolean;
   canUndo: boolean;
   canRedo: boolean;
+  hasGeminiKey: boolean;
   onUndo: () => void;
   onRedo: () => void;
   onReset: () => void;
   onUploadClick: () => void;
   onWebcamClick: () => void;
+  onOpenGeminiKey: () => void;
   onExportClick: () => void;
   onPrintSheetClick: () => void;
 }
@@ -30,11 +33,13 @@ export const TopBar: React.FC<TopBarProps> = ({
   hasImage,
   canUndo,
   canRedo,
+  hasGeminiKey,
   onUndo,
   onRedo,
   onReset,
   onUploadClick,
   onWebcamClick,
+  onOpenGeminiKey,
   onExportClick,
   onPrintSheetClick,
 }) => {
@@ -117,10 +122,30 @@ export const TopBar: React.FC<TopBarProps> = ({
           type="button"
           onClick={onWebcamClick}
           title="Chụp ảnh trực tiếp từ Webcam / Camera"
-          className="hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 transition whitespace-nowrap shrink-0"
+          className="hidden sm:flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs sm:text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 transition whitespace-nowrap shrink-0"
         >
           <Camera className="w-4 h-4 text-[#2563EB] shrink-0" />
-          <span className="hidden xl:inline">Chụp Camera</span>
+          <span className="hidden 2xl:inline">Chụp Camera</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="topbar-gemini-key-btn"
+          onClick={onOpenGeminiKey}
+          title="Cài đặt Gemini AI API Key để chỉnh ảnh chuẩn tiệm"
+          className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg text-xs sm:text-sm font-bold border transition whitespace-nowrap shrink-0 ${
+            hasGeminiKey
+              ? 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+              : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
+          }`}
+        >
+          <KeyRound className="w-4 h-4 text-indigo-600 shrink-0" />
+          <span className="hidden md:inline">{hasGeminiKey ? 'Gemini AI' : 'API Key'}</span>
+          <span
+            className={`w-2 h-2 rounded-full shrink-0 ${
+              hasGeminiKey ? 'bg-[#16A34A]' : 'bg-slate-300'
+            }`}
+          />
         </button>
 
         {hasImage && mode === 'id-photo' && (

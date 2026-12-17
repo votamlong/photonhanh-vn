@@ -13,7 +13,13 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import type { EditorMode, IdPhotoState, NormalizedCropRect, QuickEditState } from '../types/editor';
+import type {
+  CanvasToolMode,
+  EditorMode,
+  IdPhotoState,
+  NormalizedCropRect,
+  QuickEditState,
+} from '../types/editor';
 import { ID_SIZE_SPECS } from '../types/editor';
 
 interface CenterCanvasProps {
@@ -23,6 +29,8 @@ interface CenterCanvasProps {
   originalCanvas: HTMLCanvasElement | null;
   idState: IdPhotoState;
   quickState: QuickEditState;
+  canvasTool: CanvasToolMode;
+  brushSize: number;
   isProcessingAI: boolean;
   aiStatusMessage: string;
   onUploadFile: (file: File) => void;
@@ -33,6 +41,11 @@ interface CenterCanvasProps {
   onToggleGuide: () => void;
   onAutoCenterFace: () => void;
   onUpdateCropRect: (rect: NormalizedCropRect) => void;
+  onCanvasToolChange: (tool: CanvasToolMode) => void;
+  onTapBlemish: (normX: number, normY: number) => void;
+  onMaskStrokeStart: (normX: number, normY: number) => void;
+  onMaskStrokeMove: (normX: number, normY: number) => void;
+  onMaskStrokeEnd: () => void;
 }
 
 export const CenterCanvas: React.FC<CenterCanvasProps> = ({
@@ -42,6 +55,8 @@ export const CenterCanvas: React.FC<CenterCanvasProps> = ({
   originalCanvas,
   idState,
   quickState,
+  canvasTool,
+  brushSize,
   isProcessingAI,
   aiStatusMessage,
   onUploadFile,
@@ -52,11 +67,17 @@ export const CenterCanvas: React.FC<CenterCanvasProps> = ({
   onToggleGuide,
   onAutoCenterFace,
   onUpdateCropRect,
+  onCanvasToolChange,
+  onTapBlemish,
+  onMaskStrokeStart,
+  onMaskStrokeMove,
+  onMaskStrokeEnd,
 }) => {
   const displayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [viewZoom, setViewZoom] = useState(1);
   const [isComparing, setIsComparing] = useState(false);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
+  const maskPaintingRef = useRef(false);
 
   // Drag-to-pan state for ID photo positioning
   const dragRef = useRef<{
@@ -127,10 +148,33 @@ export const CenterCanvas: React.FC<CenterCanvasProps> = ({
     }
   };
 
-  // ID photo pan pointer handlers
-  const handleIdPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (mode !== 'id-photo' || isComparing) return;
+  // Canvas pointer handlers (handles Blemish Tap, Manual Mask Painting, or ID Photo Drag-to-Pan)
+  const getNormalizedPoint = (e: React.PointerEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width))),
+      y: Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height))),
+      rect,
+    };
+  };
+
+  const handleIdPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isComparing) return;
+    const { x, y, rect } = getNormalizedPoint(e);
+
+    if (canvasTool === 'blemish') {
+      onTapBlemish(x, y);
+      return;
+    }
+
+    if (canvasTool === 'mask-keep' || canvasTool === 'mask-erase') {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      maskPaintingRef.current = true;
+      onMaskStrokeStart(x, y);
+      return;
+    }
+
+    if (mode !== 'id-photo') return;
     e.currentTarget.setPointerCapture(e.pointerId);
     dragRef.current = {
       active: true,
@@ -144,6 +188,11 @@ export const CenterCanvas: React.FC<CenterCanvasProps> = ({
   };
 
   const handleIdPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (maskPaintingRef.current) {
+      const { x, y } = getNormalizedPoint(e);
+      onMaskStrokeMove(x, y);
+      return;
+    }
     if (!dragRef.current?.active) return;
     const dx = (e.clientX - dragRef.current.startX) / Math.max(100, dragRef.current.boxW);
     const dy = (e.clientY - dragRef.current.startY) / Math.max(100, dragRef.current.boxH);
@@ -153,6 +202,10 @@ export const CenterCanvas: React.FC<CenterCanvasProps> = ({
   };
 
   const handleIdPointerUp = () => {
+    if (maskPaintingRef.current) {
+      maskPaintingRef.current = false;
+      onMaskStrokeEnd();
+    }
     dragRef.current = null;
   };
 
@@ -236,6 +289,26 @@ export const CenterCanvas: React.FC<CenterCanvasProps> = ({
         </div>
       )}
 
+      {/* Active Interactive Brush Banner */}
+      {hasImage && canvasTool !== 'pan' && !isProcessingAI && (
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 px-4 py-2 rounded-full bg-blue-600 text-white text-xs font-bold shadow-lg">
+          <span>
+            {canvasTool === 'blemish'
+              ? `Đang bật Cọ tẩy mụn (${brushSize}px) — Chấm trực tiếp lên nốt mụn / vết bẩn`
+              : canvasTool === 'mask-keep'
+                ? `Đang tô GIỮ LẠI phần bị cắt sót (${brushSize}px) — Kéo chuột lên ảnh`
+                : `Đang tô XÓA NỀN THỪA (${brushSize}px) — Kéo chuột lên ảnh`}
+          </span>
+          <button
+            type="button"
+            onClick={() => onCanvasToolChange('pan')}
+            className="px-2.5 py-0.5 rounded-full bg-white text-blue-700 font-extrabold hover:bg-blue-50"
+          >
+            Xong
+          </button>
+        </div>
+      )}
+
       {/* AI Processing Banner Overlay */}
       {isProcessingAI && (
         <div className="absolute top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-slate-900/90 text-white text-sm font-medium shadow-lg backdrop-blur">
@@ -296,7 +369,11 @@ export const CenterCanvas: React.FC<CenterCanvasProps> = ({
             {/* Canvas Frame Wrapper */}
             <div
               className={`relative rounded-xl overflow-hidden shadow-canvas bg-white studio-checker transition-transform duration-150 ${
-                mode === 'id-photo' && !isComparing ? 'cursor-grab active:cursor-grabbing' : ''
+                canvasTool !== 'pan' && !isComparing
+                  ? 'cursor-crosshair'
+                  : mode === 'id-photo' && !isComparing
+                    ? 'cursor-grab active:cursor-grabbing'
+                    : ''
               }`}
               style={{
                 transform: `scale(${viewZoom})`,

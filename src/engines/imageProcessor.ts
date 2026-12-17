@@ -1,5 +1,7 @@
 import type {
+  BlemishSpot,
   IdPhotoState,
+  MaskBrushStroke,
   QuickEditState,
   QuickFilterId,
   QuickFixId,
@@ -9,6 +11,7 @@ import type {
 } from '../types/editor';
 import { ID_SIZE_SPECS } from '../types/editor';
 import { refineAlphaMask } from './segmentation';
+import { drawStudioAttire } from './attireRenderer';
 
 function clampByte(v: number): number {
   return v < 0 ? 0 : v > 255 ? 255 : v | 0;
@@ -451,18 +454,224 @@ function applyColorPipeline(
 }
 
 /**
+ * Seamless radial ring-sampled spot healing (Cọ tẩy mụn / xóa khuyết điểm).
+ * Replaces each tapped blemish circle by blending clean skin pixels from the surrounding outer ring.
+ */
+export function applyBlemishSpots(imgData: ImageData, spots: BlemishSpot[]): void {
+  if (!spots || spots.length === 0) return;
+  const { data, width, height } = imgData;
+  const minDim = Math.min(width, height);
+  const srcCopy = new Uint8ClampedArray(data);
+
+  for (const spot of spots) {
+    const cx = Math.round(spot.x * width);
+    const cy = Math.round(spot.y * height);
+    const rad = Math.max(4, Math.round(spot.r * minDim));
+    const sampleRad = rad * 1.65;
+
+    // Sample 16 points around the surrounding ring to estimate clean skin color & micro-texture
+    const ringColors: Array<[number, number, number]> = [];
+    for (let k = 0; k < 16; k++) {
+      const ang = (k / 16) * Math.PI * 2;
+      const sx = Math.max(0, Math.min(width - 1, Math.round(cx + Math.cos(ang) * sampleRad)));
+      const sy = Math.max(0, Math.min(height - 1, Math.round(cy + Math.sin(ang) * sampleRad)));
+      const sp = (sy * width + sx) * 4;
+      ringColors.push([srcCopy[sp], srcCopy[sp + 1], srcCopy[sp + 2]]);
+    }
+
+    const x0 = Math.max(0, cx - rad);
+    const x1 = Math.min(width - 1, cx + rad);
+    const y0 = Math.max(0, cy - rad);
+    const y1 = Math.min(height - 1, cy + rad);
+
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const dx = x - cx;
+        const dy = y - cy;
+        const dist = Math.hypot(dx, dy);
+        if (dist > rad) continue;
+
+        // Smooth cosine feathering from center (1.0) to edge (0.0)
+        const t = dist / rad;
+        const blend = 0.5 * (1 + Math.cos(Math.PI * t));
+
+        // Weighted interpolation from surrounding ring based on directional proximity
+        let wr = 0,
+          wg = 0,
+          wb = 0,
+          wSum = 0;
+        for (let k = 0; k < 16; k++) {
+          const ang = (k / 16) * Math.PI * 2;
+          const rx = Math.cos(ang) * sampleRad;
+          const ry = Math.sin(ang) * sampleRad;
+          const d2 = (dx - rx) * (dx - rx) + (dy - ry) * (dy - ry) + 4;
+          const w = 1 / d2;
+          wr += ringColors[k][0] * w;
+          wg += ringColors[k][1] * w;
+          wb += ringColors[k][2] * w;
+          wSum += w;
+        }
+
+        const p = (y * width + x) * 4;
+        const hr = wr / wSum;
+        const hg = wg / wSum;
+        const hb = wb / wSum;
+
+        data[p] = clampByte(data[p] * (1 - blend) + hr * blend);
+        data[p + 1] = clampByte(data[p + 1] * (1 - blend) + hg * blend);
+        data[p + 2] = clampByte(data[p + 2] * (1 - blend) + hb * blend);
+      }
+    }
+  }
+}
+
+/**
+ * Neutralizes warm indoor yellow / green fluorescent light casts (Khử ám vàng đèn tuýp).
+ */
+function applyRemoveYellowCast(imgData: ImageData): void {
+  const { data } = imgData;
+  let sumR = 0,
+    sumG = 0,
+    sumB = 0;
+  let count = 0;
+  for (let i = 0; i < data.length; i += 16) {
+    sumR += data[i];
+    sumG += data[i + 1];
+    sumB += data[i + 2];
+    count++;
+  }
+  const avgR = sumR / Math.max(1, count);
+  const avgG = sumG / Math.max(1, count);
+  const avgB = sumB / Math.max(1, count);
+  const gray = (avgR + avgG + avgB) / 3;
+
+  // Dampened gray-world correction (55% strength) so natural skin warmth is preserved
+  const gainR = 1 + (gray / Math.max(20, avgR) - 1) * 0.55;
+  const gainG = 1 + (gray / Math.max(20, avgG) - 1) * 0.55;
+  const gainB = 1 + (gray / Math.max(20, avgB) - 1) * 0.55;
+
+  for (let i = 0; i < data.length; i += 4) {
+    data[i] = clampByte(data[i] * gainR);
+    data[i + 1] = clampByte(data[i + 1] * gainG);
+    data[i + 2] = clampByte(data[i + 2] * gainB);
+  }
+}
+
+/**
+ * Studio portrait finishing: softbox key light, eye/teeth brightening, and natural rosy warmth.
+ */
+function applyStudioPortraitFinish(
+  imgData: ImageData,
+  opts: { studioLight: number; whitenTeethEyes: number; blushWarmth: number }
+): void {
+  const { studioLight, whitenTeethEyes, blushWarmth } = opts;
+  if (studioLight <= 0 && whitenTeethEyes <= 0 && blushWarmth <= 0) return;
+
+  const { data, width, height } = imgData;
+  const lightNorm = studioLight / 100;
+  const whitenNorm = whitenTeethEyes / 100;
+  const blushNorm = blushWarmth / 100;
+
+  for (let y = 0; y < height; y++) {
+    const ny = y / height - 0.42; // Centered on face region
+    for (let x = 0; x < width; x++) {
+      const nx = x / width - 0.5;
+      const p = (y * width + x) * 4;
+      let r = data[p];
+      let g = data[p + 1];
+      let b = data[p + 2];
+
+      // 1. Studio softbox 3D lighting (gentle brighten face center, subtle depth near edges)
+      if (lightNorm > 0) {
+        const dist = Math.hypot(nx * 1.25, ny * 1.15);
+        const keyBoost = Math.max(-0.08, 0.16 - dist * 0.24) * lightNorm;
+        r *= 1 + keyBoost;
+        g *= 1 + keyBoost;
+        b *= 1 + keyBoost;
+      }
+
+      // 2. Natural teeth & eye sclera brightening (targets bright low-saturation warm-white tones)
+      if (whitenNorm > 0) {
+        const mx = Math.max(r, g, b);
+        const mn = Math.min(r, g, b);
+        const sat = mx > 0 ? (mx - mn) / mx : 0;
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        if (lum > 145 && sat < 0.26 && r >= b) {
+          const w = ((lum - 145) / 110) * (1 - sat / 0.26) * whitenNorm * 0.55;
+          const target = Math.min(255, lum + 18 * w);
+          r = r * (1 - w) + target * w;
+          g = g * (1 - w) + target * w;
+          b = b * (1 - w) + Math.min(255, target + 4 * w) * w;
+        }
+      }
+
+      // 3. Healthy rosy portrait complexion on skin tones
+      if (blushNorm > 0) {
+        const skinW = skinProbability(r, g, b);
+        if (skinW > 0.05) {
+          r += 11 * blushNorm * skinW;
+          g += 3 * blushNorm * skinW;
+          b += 2 * blushNorm * skinW;
+        }
+      }
+
+      data[p] = clampByte(r);
+      data[p + 1] = clampByte(g);
+      data[p + 2] = clampByte(b);
+    }
+  }
+}
+
+/**
+ * Maps a normalized point (0..1, 0..1) on the ID photo viewport back to normalized (0..1, 0..1)
+ * coordinates in the original source image so blemish & mask strokes align accurately at any zoom/pan/rotation.
+ */
+export function mapIdViewportToSource(
+  normX: number,
+  normY: number,
+  state: IdPhotoState,
+  outW: number,
+  outH: number,
+  srcW: number,
+  srcH: number
+): { x: number; y: number } {
+  const totalAngleRad = ((state.rotation90 + state.fineRotation) * Math.PI) / 180;
+  const isRotated90 = Math.abs(state.rotation90) % 180 === 90;
+  const effW = isRotated90 ? srcH : srcW;
+  const effH = isRotated90 ? srcW : srcH;
+  const drawScale = Math.max(outW / effW, outH / effH) * state.zoom;
+
+  // Invert transform: translate -> rotate -> flipH -> scale
+  const dx = normX * outW - (outW / 2 + state.panX * outW);
+  const dy = normY * outH - (outH / 2 + state.panY * outH);
+  const cos = Math.cos(-totalAngleRad);
+  const sin = Math.sin(-totalAngleRad);
+  let rx = dx * cos - dy * sin;
+  const ry = dx * sin + dy * cos;
+  if (state.flipH) rx = -rx;
+
+  const sx = rx / drawScale + srcW / 2;
+  const sy = ry / drawScale + srcH / 2;
+  return {
+    x: Math.max(0, Math.min(1, sx / srcW)),
+    y: Math.max(0, Math.min(1, sy / srcH)),
+  };
+}
+
+/**
  * Composites foreground person over a solid studio ID background with subtle studio radial lighting.
  */
 function buildCutoutCanvas(
   source: HTMLImageElement | HTMLCanvasElement,
   seg: SegmentationResult,
   hairSmooth: number,
-  bgColor: string
+  bgColor: string,
+  manualStrokes?: MaskBrushStroke[]
 ): HTMLCanvasElement {
   const srcW = source instanceof HTMLImageElement ? source.naturalWidth : source.width;
   const srcH = source instanceof HTMLImageElement ? source.naturalHeight : source.height;
 
-  const maskCanvas = refineAlphaMask(seg, hairSmooth);
+  const maskCanvas = refineAlphaMask(seg, hairSmooth, manualStrokes);
 
   // Foreground masked layer
   const fgCanvas = document.createElement('canvas');
@@ -513,17 +722,35 @@ export function renderIdPhotoCanvas(
   state: IdPhotoState,
   seg: SegmentationResult | null,
   outputWidth?: number,
-  outputHeight?: number
+  outputHeight?: number,
+  blemishSpots?: BlemishSpot[],
+  maskStrokes?: MaskBrushStroke[]
 ): HTMLCanvasElement {
   const spec = ID_SIZE_SPECS[state.sizeId];
   const outW = outputWidth ?? spec.pxWidth300;
   const outH = outputHeight ?? spec.pxHeight300;
 
+  // Step 0: Apply spot blemish healing on a copy of source if spots exist
+  let cleanSource: HTMLImageElement | HTMLCanvasElement = source;
+  if (blemishSpots && blemishSpots.length > 0) {
+    const sw = source instanceof HTMLImageElement ? source.naturalWidth : source.width;
+    const sh = source instanceof HTMLImageElement ? source.naturalHeight : source.height;
+    const c = document.createElement('canvas');
+    c.width = sw;
+    c.height = sh;
+    const cCtx = c.getContext('2d', { willReadFrequently: true })!;
+    cCtx.drawImage(source, 0, 0, sw, sh);
+    const id = cCtx.getImageData(0, 0, sw, sh);
+    applyBlemishSpots(id, blemishSpots);
+    cCtx.putImageData(id, 0, 0);
+    cleanSource = c;
+  }
+
   // Step 1: Background replacement if enabled & mask exists
   const workingSource =
     state.bgRemoved && seg
-      ? buildCutoutCanvas(source, seg, state.hairSmooth, state.bgColor)
-      : source;
+      ? buildCutoutCanvas(cleanSource, seg, state.hairSmooth, state.bgColor, maskStrokes)
+      : cleanSource;
 
   const srcW = workingSource instanceof HTMLImageElement ? workingSource.naturalWidth : workingSource.width;
   const srcH = workingSource instanceof HTMLImageElement ? workingSource.naturalHeight : workingSource.height;
@@ -557,19 +784,44 @@ export function renderIdPhotoCanvas(
   ctx.drawImage(workingSource, -srcW / 2, -srcH / 2, srcW, srcH);
   ctx.restore();
 
-  // Step 3: Natural skin retouching 1-click preset
-  if (state.skinPreset !== 'original') {
+  // Step 3: Pro portrait retouching (white balance, skin retouch, studio light, eyes/teeth, blush)
+  const needsPortraitPass =
+    state.skinPreset !== 'original' ||
+    state.removeYellowCast ||
+    state.studioLight > 0 ||
+    state.whitenTeethEyes > 0 ||
+    state.blushWarmth > 0;
+
+  if (needsPortraitPass) {
     const imgData = ctx.getImageData(0, 0, outW, outH);
-    const params: Record<SkinPreset, { smooth: number; lift: number; sharpen: number }> = {
-      original: { smooth: 0, lift: 0, sharpen: 0 },
-      light: { smooth: 0.28, lift: 0.11, sharpen: 0.12 },
-      natural: { smooth: 0.62, lift: 0.17, sharpen: 0.18 },
-    };
-    const p = params[state.skinPreset];
-    applySkinRetouch(imgData, p.smooth, p.lift);
-    // Subtle eye/hair crispness boost after skin smoothing
-    applyUnsharpMask(imgData, p.sharpen);
+
+    if (state.removeYellowCast) {
+      applyRemoveYellowCast(imgData);
+    }
+
+    if (state.skinPreset !== 'original') {
+      const params: Record<SkinPreset, { smooth: number; lift: number; sharpen: number }> = {
+        original: { smooth: 0, lift: 0, sharpen: 0 },
+        light: { smooth: 0.28, lift: 0.11, sharpen: 0.12 },
+        natural: { smooth: 0.62, lift: 0.17, sharpen: 0.18 },
+      };
+      const p = params[state.skinPreset];
+      applySkinRetouch(imgData, p.smooth, p.lift);
+      applyUnsharpMask(imgData, p.sharpen);
+    }
+
+    applyStudioPortraitFinish(imgData, {
+      studioLight: state.studioLight,
+      whitenTeethEyes: state.whitenTeethEyes,
+      blushWarmth: state.blushWarmth,
+    });
+
     ctx.putImageData(imgData, 0, 0);
+  }
+
+  // Step 4: Instant Studio Attire Overlay (Sơ mi / Vest / Áo dài)
+  if (state.attireId !== 'none') {
+    drawStudioAttire(ctx, outW, outH, state.attireId, state.attireY, state.attireScale);
   }
 
   return out;
@@ -634,13 +886,29 @@ export function renderQuickEditCanvas(
   source: HTMLImageElement | HTMLCanvasElement,
   state: QuickEditState,
   seg: SegmentationResult | null,
-  applyCrop = true
+  applyCrop = true,
+  blemishSpots?: BlemishSpot[],
+  maskStrokes?: MaskBrushStroke[]
 ): HTMLCanvasElement {
   const srcW = source instanceof HTMLImageElement ? source.naturalWidth : source.width;
   const srcH = source instanceof HTMLImageElement ? source.naturalHeight : source.height;
 
+  // Step 0: Apply blemish spots on source if present
+  let cleanSource: HTMLImageElement | HTMLCanvasElement = source;
+  if (blemishSpots && blemishSpots.length > 0) {
+    const c = document.createElement('canvas');
+    c.width = srcW;
+    c.height = srcH;
+    const cCtx = c.getContext('2d', { willReadFrequently: true })!;
+    cCtx.drawImage(source, 0, 0, srcW, srcH);
+    const id = cCtx.getImageData(0, 0, srcW, srcH);
+    applyBlemishSpots(id, blemishSpots);
+    cCtx.putImageData(id, 0, 0);
+    cleanSource = c;
+  }
+
   // Step 1: Optional 1-click background blur (Xóa phông 1 chạm) on source before rotation/crop
-  let baseLayer: HTMLImageElement | HTMLCanvasElement = source;
+  let baseLayer: HTMLImageElement | HTMLCanvasElement = cleanSource;
   if (state.bgBlurEnabled && seg && state.bgBlurAmount > 0) {
     const blurCanvas = document.createElement('canvas');
     blurCanvas.width = srcW;
@@ -650,16 +918,16 @@ export function renderQuickEditCanvas(
     bCtx.filter = `blur(${blurPx}px)`;
     // Draw slightly oversized to prevent transparent blur border artifacts
     const pad = blurPx * 2;
-    bCtx.drawImage(source, -pad, -pad, srcW + pad * 2, srcH + pad * 2);
+    bCtx.drawImage(cleanSource, -pad, -pad, srcW + pad * 2, srcH + pad * 2);
     bCtx.filter = 'none';
 
     // Crisp foreground person on top
-    const maskCanvas = refineAlphaMask(seg, 55);
+    const maskCanvas = refineAlphaMask(seg, 55, maskStrokes);
     const fgCanvas = document.createElement('canvas');
     fgCanvas.width = srcW;
     fgCanvas.height = srcH;
     const fgCtx = fgCanvas.getContext('2d')!;
-    fgCtx.drawImage(source, 0, 0, srcW, srcH);
+    fgCtx.drawImage(cleanSource, 0, 0, srcW, srcH);
     fgCtx.globalCompositeOperation = 'destination-in';
     fgCtx.drawImage(maskCanvas, 0, 0, srcW, srcH);
 
@@ -702,7 +970,7 @@ export function renderQuickEditCanvas(
     out = cropped;
   }
 
-  // Step 4: Pixel CV filters (Color, Fixes, Skin Smooth, Sharpen)
+  // Step 4: Pixel CV filters (Color, Fixes, White balance, Skin Smooth, Sharpen)
   const needsPixelPass =
     state.brightness !== 0 ||
     state.contrast !== 0 ||
@@ -710,12 +978,17 @@ export function renderQuickEditCanvas(
     state.warmth !== 0 ||
     state.skinSmooth > 0 ||
     state.sharpen > 0 ||
+    state.removeYellowCast ||
     state.fixPreset !== 'none' ||
     state.filter !== 'none';
 
   if (needsPixelPass) {
     const ctx = out.getContext('2d', { willReadFrequently: true })!;
     const imgData = ctx.getImageData(0, 0, out.width, out.height);
+
+    if (state.removeYellowCast && state.fixPreset !== 'doc-bw') {
+      applyRemoveYellowCast(imgData);
+    }
 
     applyColorPipeline(imgData, {
       brightness: state.brightness,
@@ -745,6 +1018,19 @@ export function renderQuickEditCanvas(
   if (state.watermark.enabled) {
     const ctx = out.getContext('2d')!;
     drawWatermark(ctx, out.width, out.height, state.watermark);
+  }
+
+  // Step 6: Optional crisp studio white print border
+  if (state.whiteBorder) {
+    const pad = Math.max(12, Math.round(Math.min(out.width, out.height) * 0.036));
+    const framed = document.createElement('canvas');
+    framed.width = out.width + pad * 2;
+    framed.height = out.height + pad * 2;
+    const fCtx = framed.getContext('2d')!;
+    fCtx.fillStyle = '#FFFFFF';
+    fCtx.fillRect(0, 0, framed.width, framed.height);
+    fCtx.drawImage(out, pad, pad);
+    out = framed;
   }
 
   return out;

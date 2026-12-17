@@ -17,6 +17,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import type {
+  CanvasToolMode,
   CropAspectId,
   QuickEditState,
   QuickFixId,
@@ -28,6 +29,12 @@ interface QuickEditPanelProps {
   hasImage: boolean;
   state: QuickEditState;
   isSegmenting: boolean;
+  canvasTool: CanvasToolMode;
+  brushSize: number;
+  blemishCount: number;
+  onCanvasToolChange: (tool: CanvasToolMode) => void;
+  onBrushSizeChange: (size: number) => void;
+  onClearBlemishes: () => void;
   onUpdate: (patch: Partial<QuickEditState>, recordHistory?: boolean) => void;
   onAutoEnhance: () => void;
   onToggleBgBlur: () => void;
@@ -46,6 +53,12 @@ export const QuickEditPanel: React.FC<QuickEditPanelProps> = ({
   hasImage,
   state,
   isSegmenting,
+  canvasTool,
+  brushSize,
+  blemishCount,
+  onCanvasToolChange,
+  onBrushSizeChange,
+  onClearBlemishes,
   onUpdate,
   onAutoEnhance,
   onToggleBgBlur,
@@ -150,6 +163,71 @@ export const QuickEditPanel: React.FC<QuickEditPanelProps> = ({
               );
             })}
           </div>
+
+          {/* Extra Studio Quick Tools: Spot Blemish Brush, Remove Yellow Cast, White Border */}
+          <div className="grid grid-cols-3 gap-1.5 pt-1">
+            <button
+              type="button"
+              onClick={() => onCanvasToolChange(canvasTool === 'blemish' ? 'pan' : 'blemish')}
+              className={`py-2 px-1.5 rounded-xl border-2 text-[11px] font-bold text-center transition ${
+                canvasTool === 'blemish'
+                  ? 'border-[#2563EB] bg-blue-50 text-[#1D4ED8]'
+                  : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+              }`}
+            >
+              {canvasTool === 'blemish' ? 'Tắt tẩy mụn' : 'Cọ tẩy mụn'}
+            </button>
+            <button
+              type="button"
+              onClick={() => onUpdate({ removeYellowCast: !state.removeYellowCast }, true)}
+              className={`py-2 px-1.5 rounded-xl border-2 text-[11px] font-bold text-center transition ${
+                state.removeYellowCast
+                  ? 'border-[#2563EB] bg-blue-50 text-[#1D4ED8]'
+                  : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+              }`}
+            >
+              Khử ám vàng
+            </button>
+            <button
+              type="button"
+              onClick={() => onUpdate({ whiteBorder: !state.whiteBorder }, true)}
+              className={`py-2 px-1.5 rounded-xl border-2 text-[11px] font-bold text-center transition ${
+                state.whiteBorder
+                  ? 'border-[#2563EB] bg-blue-50 text-[#1D4ED8]'
+                  : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+              }`}
+            >
+              Viền trắng in
+            </button>
+          </div>
+
+          {canvasTool === 'blemish' && (
+            <div className="p-2.5 rounded-xl bg-blue-50/70 border border-blue-200 space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-blue-900">Cỡ cọ tẩy mụn (chấm lên ảnh):</span>
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-[#2563EB]">{brushSize}px</span>
+                  {blemishCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={onClearBlemishes}
+                      className="text-[11px] font-bold text-[#DC2626] hover:underline"
+                    >
+                      Xóa ({blemishCount})
+                    </button>
+                  )}
+                </div>
+              </div>
+              <input
+                type="range"
+                min={8}
+                max={44}
+                value={brushSize}
+                onChange={(e) => onBrushSizeChange(Number(e.target.value))}
+                className="studio-slider"
+              />
+            </div>
+          )}
         </section>
 
         <hr className="border-slate-100" />
