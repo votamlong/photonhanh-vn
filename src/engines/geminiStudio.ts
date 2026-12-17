@@ -258,16 +258,131 @@ function formatGeminiErrorVi(err: unknown, model: string): string {
   if (lower.includes('api key') || lower.includes('401') || lower.includes('403') || lower.includes('unauthenticated')) {
     return 'API Key Gemini không hợp lệ hoặc chưa bật quyền. Vui lòng kiểm tra lại Key tại Google AI Studio.';
   }
-  if (lower.includes('429') || lower.includes('quota') || lower.includes('rate limit') || lower.includes('resource_exhausted')) {
-    return `API Key đã hết hạn mức hoặc đang gọi quá nhanh với model ${model}. Thử đổi sang Nano Banana 2 Lite hoặc đợi 1 phút.`;
+  if (
+    lower.includes('limit: 0') ||
+    lower.includes('free_tier') ||
+    (lower.includes('429') && lower.includes('quota')) ||
+    lower.includes('resource_exhausted')
+  ) {
+    return `Model tạo/sửa ảnh "${model}" hiện yêu cầu API Key đã bật thanh toán (Billing / Pay-as-you-go trên Google AI Studio) hoặc Key miễn phí đã hết hạn mức (429). Mẹo: Bạn vẫn dùng được ngay nút "AI Chuyên Gia Cân Chỉnh Ảnh (Hỗ trợ Key Miễn Phí)" ở ngay mục 1 phía trên mà không cần bật Billing!`;
+  }
+  if (lower.includes('429') || lower.includes('rate limit')) {
+    return `Đang gửi yêu cầu quá nhanh tới model "${model}" (429). Vui lòng đợi 30–60 giây rồi bấm lại.`;
   }
   if (lower.includes('paid') || lower.includes('billing') || lower.includes('not found') || lower.includes('404')) {
-    return `Model "${model}" có thể yêu cầu gói trả phí (Billing) trên Google AI Studio. Hãy thử chuyển sang "Nano Banana 2.1" hoặc "Nano Banana 2 Lite".`;
+    return `Model "${model}" yêu cầu gói trả phí (Billing) hoặc chưa mở trên tài khoản này. Hãy thử đổi sang "Nano Banana 2.1" hoặc dùng nút "AI Chuyên Gia Cân Chỉnh Ảnh (Key Miễn Phí)".`;
   }
   if (lower.includes('safety') || lower.includes('prohibited') || lower.includes('blocked')) {
     return 'Gemini từ chối xử lý yêu cầu này theo chính sách an toàn nội dung. Hãy thử câu lệnh khác nhẹ nhàng hơn.';
   }
-  return `Lỗi kết nối Gemini AI: ${raw.slice(0, 220)}`;
+  return `Lỗi kết nối Gemini AI (${model}): ${raw.slice(0, 220)}`;
+}
+
+export interface GeminiVisionRetouchPlan {
+  adviceVi: string;
+  brightness: number; // -30..30
+  contrast: number; // -20..30
+  saturation: number; // -25..25
+  warmth: number; // -25..25
+  skinSmooth: number; // 0..60
+  sharpen: number; // 0..45
+  removeYellowCast: boolean;
+  studioLight: number; // 0..70
+  whitenTeethEyes: number; // 0..55
+  blushWarmth: number; // 0..40
+  fineRotation: number; // -10..10
+  fixPreset: 'none' | 'backlight' | 'sharpen' | 'reduce-glare';
+}
+
+/**
+ * Uses Gemini Vision (gemini-3.5-flash-lite / gemini-4-hydrogen — WORKS ON FREE TIER API KEYS!)
+ * to inspect a REAL human photograph like a master Vietnamese studio retoucher and compute
+ * calibrated, ultra-natural retouching parameters applied cleanly on the original photo in Canvas.
+ */
+export async function runGeminiVisionStudioAnalyze(params: {
+  apiKey: string;
+  sourceCanvas: HTMLCanvasElement;
+}): Promise<GeminiVisionRetouchPlan> {
+  const key = params.apiKey.trim();
+  if (!key) {
+    throw new Error('Bạn chưa nhập Gemini API Key. Hãy bấm nút "API Key" ở góc trên để thêm.');
+  }
+
+  const ai = new GoogleGenAI({ apiKey: key });
+  const { base64, mimeType } = canvasToBase64Jpeg(params.sourceCanvas, 1024);
+
+  const prompt = `You are a master Vietnamese photo studio retoucher inspecting a REAL human photograph.
+Analyze lighting, exposure, color cast (yellow indoor/fluorescent tint), face tilt angle, skin texture, glare, and sharpness.
+Return ONLY valid JSON (no markdown fences) with conservative, ultra-natural adjustments that keep the person 100% authentic and real (NEVER plastic or over-processed):
+{
+  "adviceVi": "1-2 câu tiếng Việt ngắn gọn nhận xét ảnh hiện tại và những gì đã cân chỉnh tự nhiên",
+  "brightness": integer from -20 to 24,
+  "contrast": integer from -10 to 22,
+  "saturation": integer from -15 to 18,
+  "warmth": integer from -18 to 18,
+  "skinSmooth": integer from 10 to 45,
+  "sharpen": integer from 10 to 35,
+  "removeYellowCast": boolean (true if photo has indoor yellow/green tint),
+  "studioLight": integer from 15 to 55,
+  "whitenTeethEyes": integer from 10 to 35,
+  "blushWarmth": integer from 5 to 28,
+  "fineRotation": number from -6 to 6 (degrees needed to level the eyes/shoulders, 0 if already straight),
+  "fixPreset": one of "none", "backlight", "sharpen", "reduce-glare"
+}`;
+
+  const visionModels = ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'];
+  let lastErr: unknown = null;
+
+  for (const vModel of visionModels) {
+    try {
+      const interaction = await ai.interactions.create({
+        model: vModel,
+        input: [
+          { type: 'text', text: prompt },
+          { type: 'image', mime_type: mimeType, data: base64 },
+        ],
+      });
+
+      const rawText = (interaction.output_text ?? '').trim();
+      const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+      if (!jsonMatch) {
+        throw new Error('Không đọc được thông số cân chỉnh từ Gemini.');
+      }
+      const p = JSON.parse(jsonMatch[0]) as Partial<GeminiVisionRetouchPlan>;
+      const clamp = (v: unknown, lo: number, hi: number, fallback: number) => {
+        const n = typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+        return Math.max(lo, Math.min(hi, n));
+      };
+
+      const validFixes = ['none', 'backlight', 'sharpen', 'reduce-glare'] as const;
+      const fixPreset = validFixes.includes(p.fixPreset as (typeof validFixes)[number])
+        ? (p.fixPreset as GeminiVisionRetouchPlan['fixPreset'])
+        : 'none';
+
+      return {
+        adviceVi:
+          typeof p.adviceVi === 'string' && p.adviceVi.trim()
+            ? p.adviceVi.trim()
+            : 'Đã cân bằng ánh sáng studio, khử ám màu và giữ nét da tự nhiên.',
+        brightness: Math.round(clamp(p.brightness, -20, 24, 6)),
+        contrast: Math.round(clamp(p.contrast, -10, 22, 8)),
+        saturation: Math.round(clamp(p.saturation, -15, 18, 6)),
+        warmth: Math.round(clamp(p.warmth, -18, 18, 0)),
+        skinSmooth: Math.round(clamp(p.skinSmooth, 0, 50, 24)),
+        sharpen: Math.round(clamp(p.sharpen, 0, 40, 18)),
+        removeYellowCast: Boolean(p.removeYellowCast),
+        studioLight: Math.round(clamp(p.studioLight, 0, 60, 32)),
+        whitenTeethEyes: Math.round(clamp(p.whitenTeethEyes, 0, 40, 20)),
+        blushWarmth: Math.round(clamp(p.blushWarmth, 0, 32, 14)),
+        fineRotation: Number(clamp(p.fineRotation, -8, 8, 0).toFixed(1)),
+        fixPreset,
+      };
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+
+  throw new Error(formatGeminiErrorVi(lastErr, 'gemini-3.5-flash-lite'));
 }
 
 /**

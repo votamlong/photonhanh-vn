@@ -273,7 +273,7 @@ export const CenterCanvas: React.FC<CenterCanvasProps> = ({
 
   return (
     <main
-      className="flex-1 bg-[#F1F5F9] relative flex flex-col min-h-[420px] overflow-hidden select-none"
+      className="flex-1 min-w-0 bg-[#F1F5F9] relative flex flex-col min-h-[420px] overflow-hidden select-none"
       onDragOver={(e) => {
         e.preventDefault();
         setIsDraggingOver(true);

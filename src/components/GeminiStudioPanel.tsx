@@ -20,9 +20,11 @@ interface GeminiStudioPanelProps {
   settings: GeminiSettings;
   isRunningAI: boolean;
   aiError: string | null;
+  visionAdvice: string | null;
   aiHistory: AiHistoryVersion[];
   activeInteractionId?: string;
   onOpenKeyModal: () => void;
+  onRunFreeVisionRetouch: () => void;
   onRunPreset: (presetId: string) => void;
   onRunCustomPrompt: (prompt: string, continueConversation: boolean) => void;
   onSelectHistoryVersion: (version: AiHistoryVersion) => void;
@@ -34,9 +36,11 @@ export const GeminiStudioPanel: React.FC<GeminiStudioPanelProps> = ({
   settings,
   isRunningAI,
   aiError,
+  visionAdvice,
   aiHistory,
   activeInteractionId,
   onOpenKeyModal,
+  onRunFreeVisionRetouch,
   onRunPreset,
   onRunCustomPrompt,
   onSelectHistoryVersion,
@@ -59,31 +63,31 @@ export const GeminiStudioPanel: React.FC<GeminiStudioPanelProps> = ({
   };
 
   return (
-    <aside className="w-full lg:w-80 xl:w-[376px] bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col shrink-0 overflow-hidden">
-      <div className="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between">
-        <div>
-          <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
-            <Sparkles className="w-4 h-4 text-indigo-600" />
-            <span>Studio Gemini AI Pro</span>
+    <aside className="w-full lg:w-80 xl:w-[360px] min-w-0 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col shrink-0 overflow-hidden">
+      <div className="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-1.5 truncate">
+            <Sparkles className="w-4 h-4 text-indigo-600 shrink-0" />
+            <span className="truncate">Studio Gemini AI Pro</span>
           </h2>
-          <p className="text-xs text-slate-500">Chỉnh ảnh siêu thật như tiệm ảnh lớn</p>
+          <p className="text-xs text-slate-500 truncate">Chỉnh ảnh tự nhiên chuẩn tiệm</p>
         </div>
         <button
           type="button"
           data-testid="panel-open-gemini-key"
           onClick={onOpenKeyModal}
-          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 border transition ${
+          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 border whitespace-nowrap shrink-0 transition ${
             hasKey
               ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
               : 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
           }`}
         >
-          <KeyRound className="w-3 h-3" />
-          <span>{hasKey ? 'Đổi Key' : 'Nhập API Key'}</span>
+          <KeyRound className="w-3 h-3 shrink-0" />
+          <span>{hasKey ? 'Đổi Key' : 'Nhập Key'}</span>
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto studio-scroll p-4 space-y-5">
+      <div className="flex-1 overflow-y-auto overflow-x-hidden studio-scroll p-4 space-y-5">
         {/* API Key Status Card */}
         {!hasKey ? (
           <div className="p-3.5 rounded-xl bg-gradient-to-br from-indigo-50 to-blue-50 border-2 border-indigo-200 space-y-2.5">
@@ -148,12 +152,63 @@ export const GeminiStudioPanel: React.FC<GeminiStudioPanelProps> = ({
           </div>
         )}
 
-        {/* 1. Custom Vietnamese AI Prompt Box */}
+        {/* FREE-TIER READY: Gemini Vision Studio Auto-Retouch (100% Real Person, No Billing Needed!) */}
+        <section className={`p-3.5 rounded-xl bg-emerald-50/90 border-2 border-emerald-300 space-y-2.5 ${!hasImage ? 'opacity-55 pointer-events-none' : ''}`}>
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-xs font-extrabold text-emerald-950">
+                  AI Chuyên Gia Cân Chỉnh Ảnh Thật
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-extrabold uppercase">
+                  Dùng được Key Miễn Phí
+                </span>
+              </div>
+              <p className="text-[11px] text-emerald-800 mt-1 leading-relaxed">
+                Gemini Vision soi ảnh thật của bạn rồi tự cân sáng studio, khử ám vàng, giữ lỗ chân lông thật và căn thẳng vai ngay trên ảnh gốc — <strong>không cần bật Billing</strong>!
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            data-testid="btn-gemini-free-vision"
+            disabled={isRunningAI || !hasImage}
+            onClick={onRunFreeVisionRetouch}
+            className="w-full py-2.5 px-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-sm disabled:opacity-50 transition"
+          >
+            {isRunningAI ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+            <span>Phân tích &amp; Chỉnh ảnh chuẩn tiệm ngay</span>
+          </button>
+
+          {visionAdvice && (
+            <div className="p-2.5 rounded-lg bg-white border border-emerald-200 text-[11px] text-slate-700 leading-relaxed space-y-2">
+              <div>
+                <strong className="text-emerald-700">Nhận xét từ Gemini Studio:</strong> {visionAdvice}
+              </div>
+              <button
+                type="button"
+                onClick={onSendToIdPhotoMode}
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#2563EB] hover:underline"
+              >
+                <IdCard className="w-3.5 h-3.5" />
+                <span>Xem kết quả ở tab Làm ảnh thẻ 3×4 →</span>
+              </button>
+            </div>
+          )}
+        </section>
+
+        {/* 1. Custom Vietnamese AI Prompt Box (Generative Image Editing - Nano Banana) */}
         <section className={`space-y-2.5 ${!hasImage ? 'opacity-50 pointer-events-none' : ''}`}>
-          <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500 flex items-center gap-1.5">
-            <Wand2 className="w-3.5 h-3.5 text-indigo-600" />
-            1. Ra lệnh chỉnh ảnh bằng Tiếng Việt
-          </h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500 flex items-center gap-1.5">
+              <Wand2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+              <span>1. Tạo / Sửa ảnh AI theo lệnh</span>
+            </h3>
+            <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded shrink-0">
+              Cần Key có Billing
+            </span>
+          </div>
 
           <form onSubmit={handleSubmitCustom} className="space-y-2">
             <textarea

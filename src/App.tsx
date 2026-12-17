@@ -40,6 +40,7 @@ import {
   GEMINI_STUDIO_PRESETS,
   loadGeminiSettings,
   runGeminiImageEdit,
+  runGeminiVisionStudioAnalyze,
   saveGeminiSettings,
 } from './engines/geminiStudio';
 import {
@@ -128,6 +129,7 @@ export default function App() {
   const [showGeminiKeyModal, setShowGeminiKeyModal] = useState(false);
   const [isRunningGemini, setIsRunningGemini] = useState(false);
   const [geminiError, setGeminiError] = useState<string | null>(null);
+  const [visionAdvice, setVisionAdvice] = useState<string | null>(null);
   const [aiHistory, setAiHistory] = useState<AiHistoryVersion[]>([]);
   const [activeInteractionId, setActiveInteractionId] = useState<string | undefined>(undefined);
 
@@ -419,8 +421,16 @@ export default function App() {
         setRenderedCanvas(processed);
         setOriginalCompareCanvas(origPreview);
       } else {
-        // Gemini AI Studio mode: show current crisp active image & allow Before/After vs original
-        setRenderedCanvas(proxy);
+        // Gemini AI Studio mode: show QuickEdit retouched preview so Free Vision Auto-Retouch displays live immediately
+        const processed = renderQuickEditCanvas(
+          proxy,
+          state.quickEdit,
+          segCacheRef.current,
+          false,
+          state.blemishSpots,
+          state.maskStrokes
+        );
+        setRenderedCanvas(processed);
         setOriginalCompareCanvas(firstOriginalProxyRef.current ?? proxy);
       }
     });
@@ -693,6 +703,64 @@ export default function App() {
     [showToast]
   );
 
+  // Gemini Vision Studio Auto-Retouch (WORKS ON FREE TIER API KEYS — applies real natural calibration!)
+  const handleRunFreeVisionRetouch = useCallback(async () => {
+    if (!geminiSettings.apiKey.trim()) {
+      setShowGeminiKeyModal(true);
+      return;
+    }
+    const src = previewProxyRef.current;
+    if (!src) return;
+
+    setIsRunningGemini(true);
+    setGeminiError(null);
+    setVisionAdvice(null);
+    setAiStatusMsg('Gemini Vision đang phân tích ánh sáng, màu da & độ nghiêng ảnh thật...');
+
+    try {
+      const plan = await runGeminiVisionStudioAnalyze({
+        apiKey: geminiSettings.apiKey,
+        sourceCanvas: src,
+      });
+
+      setVisionAdvice(plan.adviceVi);
+      setState((prev) => {
+        const next: EditorState = {
+          ...prev,
+          idPhoto: {
+            ...prev.idPhoto,
+            skinPreset: plan.skinSmooth >= 26 ? 'natural' : 'light',
+            removeYellowCast: plan.removeYellowCast,
+            studioLight: plan.studioLight,
+            whitenTeethEyes: plan.whitenTeethEyes,
+            blushWarmth: plan.blushWarmth,
+            fineRotation: plan.fineRotation,
+          },
+          quickEdit: {
+            ...prev.quickEdit,
+            autoEnhanced: true,
+            fixPreset: plan.fixPreset,
+            removeYellowCast: plan.removeYellowCast,
+            brightness: plan.brightness,
+            contrast: plan.contrast,
+            saturation: plan.saturation,
+            warmth: plan.warmth,
+            skinSmooth: plan.skinSmooth,
+            sharpen: plan.sharpen,
+          },
+        };
+        pushHistory(next);
+        return next;
+      });
+      showToast('Gemini Vision đã tự cân chỉnh ánh sáng & màu da tự nhiên!');
+    } catch (err) {
+      setGeminiError(err instanceof Error ? err.message : 'Không thể phân tích ảnh bằng Gemini.');
+    } finally {
+      setIsRunningGemini(false);
+      setAiStatusMsg('');
+    }
+  }, [geminiSettings.apiKey, pushHistory, showToast]);
+
   // Gemini AI Studio: Execute Preset or Custom Prompt
   const executeGeminiEdit = useCallback(
     async (opts: {
@@ -871,12 +939,15 @@ export default function App() {
         state.maskStrokes
       );
     }
-    // Gemini AI mode: export current crisp AI/active image at full resolution
-    const c = document.createElement('canvas');
-    c.width = img.naturalWidth;
-    c.height = img.naturalHeight;
-    c.getContext('2d')!.drawImage(img, 0, 0);
-    return c;
+    // Gemini AI mode: export current crisp AI/active image with any Vision auto-retouch applied at full resolution
+    return renderQuickEditCanvas(
+      img,
+      state.quickEdit,
+      segCacheRef.current,
+      false,
+      state.blemishSpots,
+      state.maskStrokes
+    );
   }, [state.mode, state.quickEdit, state.blemishSpots, state.maskStrokes, renderFullResIdPhoto]);
 
   const handleLoadSample = useCallback(async () => {
@@ -1022,9 +1093,11 @@ export default function App() {
             settings={geminiSettings}
             isRunningAI={isRunningGemini}
             aiError={geminiError}
+            visionAdvice={visionAdvice}
             aiHistory={aiHistory}
             activeInteractionId={activeInteractionId}
             onOpenKeyModal={() => setShowGeminiKeyModal(true)}
+            onRunFreeVisionRetouch={handleRunFreeVisionRetouch}
             onRunPreset={handleRunGeminiPreset}
             onRunCustomPrompt={handleRunGeminiCustom}
             onSelectHistoryVersion={handleSelectAiVersion}

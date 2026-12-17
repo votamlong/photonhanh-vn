@@ -322,6 +322,7 @@ export type SizeLimitPreset = 'none' | '2mb' | '500kb';
 
 export type GeminiImageModelId =
   | 'gemini-nano-banana-2.1'
+  | 'gemini-3.1-flash-image'
   | 'gemini-3.1-flash-lite-image'
   | 'gemini-nano-banana-3'
   | 'gemini-3-pro-image';
@@ -339,19 +340,25 @@ export const GEMINI_IMAGE_MODELS: GeminiModelOption[] = [
     id: 'gemini-nano-banana-2.1',
     label: 'Nano Banana 2.1 (Khuyên dùng)',
     badge: 'Cân bằng',
-    desc: 'Chỉnh ảnh chân dung, thay áo, phục chế cực tự nhiên & nhanh',
+    desc: 'Chỉnh ảnh chân dung, thay áo, phục chế cực tự nhiên & thật',
+  },
+  {
+    id: 'gemini-3.1-flash-image',
+    label: 'Gemini 3.1 Flash Image',
+    badge: 'Ổn định',
+    desc: 'Tạo & sửa ảnh tốc độ nhanh, chất lượng ảnh người thật tốt',
   },
   {
     id: 'gemini-3.1-flash-lite-image',
     label: 'Nano Banana 2 Lite',
-    badge: 'Siêu nhanh',
-    desc: 'Tốc độ nhanh nhất, tiết kiệm hạn mức API tối đa',
+    badge: 'Tiết kiệm',
+    desc: 'Tốc độ nhanh nhất, chi phí thấp nhất mỗi ảnh',
   },
   {
     id: 'gemini-nano-banana-3',
     label: 'Nano Banana 3 (Cao cấp)',
     badge: 'Pro 2K/4K',
-    desc: 'Độ nét cao nhất, hỗ trợ Upscale 4K trực tiếp (API Key trả phí)',
+    desc: 'Độ nét cao nhất, hỗ trợ Upscale 2K/4K trực tiếp (cần Billing)',
     supportsUpscaleTask: true,
   },
   {
