@@ -29,6 +29,7 @@ import type {
   SkinPreset,
 } from '../types/editor';
 import { ID_BG_COLORS, ID_SIZE_SPECS, STUDIO_ATTIRES } from '../types/editor';
+import { STUDIO_ATTIRE_URLS } from '../engines/attireRenderer';
 
 interface IdPhotoPanelProps {
   hasImage: boolean;
@@ -405,20 +406,32 @@ export const IdPhotoPanel: React.FC<IdPhotoPanelProps> = ({
           <div className="grid grid-cols-3 gap-1.5">
             {STUDIO_ATTIRES.map((a) => {
               const active = !state.customAttireId && state.attireId === a.id;
+              const thumbUrl = a.id !== 'none' ? STUDIO_ATTIRE_URLS[a.id] : null;
               return (
                 <button
                   key={a.id}
                   type="button"
                   data-testid={`attire-${a.id}`}
                   onClick={() => onUpdate({ attireId: a.id, customAttireId: null }, true)}
-                  className={`p-2 rounded-xl border-2 text-center transition ${
+                  className={`p-1.5 rounded-xl border-2 text-center transition flex flex-col items-center justify-center ${
                     active
                       ? 'border-[#2563EB] bg-blue-50/80 text-[#1D4ED8]'
                       : 'border-slate-200 bg-white hover:border-slate-300 text-slate-700'
                   }`}
                 >
+                  {thumbUrl ? (
+                    <img
+                      src={thumbUrl}
+                      alt={a.label}
+                      className="w-full h-11 object-contain mb-1 rounded bg-slate-100/70"
+                    />
+                  ) : (
+                    <div className="w-full h-11 mb-1 rounded bg-slate-100 flex items-center justify-center text-slate-400">
+                      <Shirt className="w-4 h-4" />
+                    </div>
+                  )}
                   <div className="text-[11px] font-extrabold leading-tight">{a.label}</div>
-                  <div className="text-[10px] text-slate-500 mt-0.5 leading-tight">{a.subtitle}</div>
+                  <div className="text-[9px] text-slate-500 mt-0.5 leading-tight">{a.subtitle}</div>
                 </button>
               );
             })}
@@ -458,26 +471,24 @@ export const IdPhotoPanel: React.FC<IdPhotoPanelProps> = ({
                   className="studio-slider"
                 />
               </div>
-              {state.customAttireId && (
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-slate-700">Khớp độ sáng áo PNG</span>
-                    <span className="font-bold text-[#2563EB]">
-                      {state.attireBrightness > 0 ? `+${state.attireBrightness}%` : `${state.attireBrightness}%`}
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={-30}
-                    max={30}
-                    value={state.attireBrightness}
-                    onChange={(e) => onUpdate({ attireBrightness: Number(e.target.value) }, false)}
-                    onMouseUp={() => onUpdate({}, true)}
-                    onTouchEnd={() => onUpdate({}, true)}
-                    className="studio-slider"
-                  />
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-slate-700">Khớp độ sáng áo với da cổ</span>
+                  <span className="font-bold text-[#2563EB]">
+                    {state.attireBrightness > 0 ? `+${state.attireBrightness}%` : `${state.attireBrightness}%`}
+                  </span>
                 </div>
-              )}
+                <input
+                  type="range"
+                  min={-30}
+                  max={30}
+                  value={state.attireBrightness}
+                  onChange={(e) => onUpdate({ attireBrightness: Number(e.target.value) }, false)}
+                  onMouseUp={() => onUpdate({}, true)}
+                  onTouchEnd={() => onUpdate({}, true)}
+                  className="studio-slider"
+                />
+              </div>
             </div>
           )}
         </section>

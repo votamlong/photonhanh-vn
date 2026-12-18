@@ -11,7 +11,7 @@ import type {
 } from '../types/editor';
 import { ID_SIZE_SPECS } from '../types/editor';
 import { refineAlphaMask } from './segmentation';
-import { drawStudioAttire } from './attireRenderer';
+import { drawRealGarmentPng, drawStudioAttire } from './attireRenderer';
 
 function clampByte(v: number): number {
   return v < 0 ? 0 : v > 255 ? 255 : v | 0;
@@ -958,21 +958,27 @@ export function renderIdPhotoCanvas(
     ctx.putImageData(imgData, 0, 0);
   }
 
-  // Step 4: Real Uploaded Studio PNG Attire (Photoshop-grade!) OR Built-in Quick Attire
+  // Step 4: Real Photographed Studio PNG Attire (Uploaded custom PNG OR Built-in real studio PNGs!)
   if (state.customAttireId && customAttireImg) {
-    ctx.save();
-    const targetW = outW * 1.04 * state.attireScale;
-    const aspect = customAttireImg.naturalHeight / Math.max(1, customAttireImg.naturalWidth);
-    const targetH = targetW * aspect;
-    const drawX = (outW - targetW) / 2;
-    const drawY = outH * (0.64 + state.attireY * 0.7);
-    if (state.attireBrightness !== 0) {
-      ctx.filter = `brightness(${100 + state.attireBrightness}%)`;
-    }
-    ctx.drawImage(customAttireImg, drawX, drawY, targetW, targetH);
-    ctx.restore();
+    drawRealGarmentPng(
+      ctx,
+      outW,
+      outH,
+      customAttireImg,
+      state.attireY,
+      state.attireScale,
+      state.attireBrightness
+    );
   } else if (state.attireId !== 'none') {
-    drawStudioAttire(ctx, outW, outH, state.attireId, state.attireY, state.attireScale);
+    drawStudioAttire(
+      ctx,
+      outW,
+      outH,
+      state.attireId,
+      state.attireY,
+      state.attireScale,
+      state.attireBrightness
+    );
   }
 
   return out;

@@ -37,6 +37,7 @@ import {
   renderIdPhotoCanvas,
   renderQuickEditCanvas,
 } from './engines/imageProcessor';
+import { getCachedStudioAttire, loadStudioAttire } from './engines/attireRenderer';
 import { computeAutoIdFraming, segmentPortrait } from './engines/segmentation';
 import {
   GEMINI_STUDIO_PRESETS,
@@ -450,6 +451,21 @@ export default function App() {
     isSegmenting,
     ensureSegmentation,
   ]);
+
+  // Preload selected real studio garment PNG cleanly and re-render canvas as soon as ready
+  useEffect(() => {
+    const aid = state.idPhoto.attireId;
+    if (aid === 'none' || getCachedStudioAttire(aid)) return;
+    let active = true;
+    loadStudioAttire(aid).then((img) => {
+      if (active && img) {
+        setImageVersion((v) => v + 1);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [state.idPhoto.attireId]);
 
   // Live Preview Render Loop (runs on lightweight previewProxyRef for instant zero-lag slider updates!)
   useEffect(() => {
