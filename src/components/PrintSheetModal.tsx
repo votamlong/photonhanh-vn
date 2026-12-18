@@ -28,6 +28,7 @@ export const PrintSheetModal: React.FC<PrintSheetModalProps> = ({
   const [paperId, setPaperId] = useState<PaperSizeId>('10x15');
   const [count, setCount] = useState<number>(8);
   const [showCropMarks, setShowCropMarks] = useState(true);
+  const [studentLabel, setStudentLabel] = useState('');
   const [exporting, setExporting] = useState<'jpg' | 'pdf' | null>(null);
   const [lastExportInfo, setLastExportInfo] = useState<string | null>(null);
   const [planInfo, setPlanInfo] = useState<{ actualCount: number; maxCapacity: number; paperWmm: number; paperHmm: number } | null>(null);
@@ -53,7 +54,8 @@ export const PrintSheetModal: React.FC<PrintSheetModalProps> = ({
       sizeId,
       count,
       110,
-      showCropMarks
+      showCropMarks,
+      studentLabel
     );
     setPlanInfo({
       actualCount: plan.actualCount,
@@ -68,7 +70,7 @@ export const PrintSheetModal: React.FC<PrintSheetModalProps> = ({
     const ctx = target.getContext('2d')!;
     ctx.clearRect(0, 0, target.width, target.height);
     ctx.drawImage(canvas, 0, 0);
-  }, [isOpen, paperId, sizeId, count, showCropMarks]);
+  }, [isOpen, paperId, sizeId, count, showCropMarks, studentLabel]);
 
   if (!isOpen) return null;
 
@@ -90,13 +92,23 @@ export const PrintSheetModal: React.FC<PrintSheetModalProps> = ({
         sizeId,
         count,
         300,
-        showCropMarks
+        showCropMarks,
+        studentLabel
       );
+
+      const safeSlug = studentLabel
+        .trim()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-zA-Z0-9_-]+/g, '-')
+        .slice(0, 28);
 
       const res = await exportCanvasFile(sheet300, {
         format,
         sizeLimit: 'none',
-        filenameBase: `PhotoNhanhVN-TrangIn-${sizeId}-${plan.actualCount}anh-${paperId}-300DPI`,
+        filenameBase: safeSlug
+          ? `AnhThe-${safeSlug}-${sizeId}-${plan.actualCount}anh-300DPI`
+          : `PhotoNhanhVN-TrangIn-${sizeId}-${plan.actualCount}anh-${paperId}-300DPI`,
         dpi: 300,
         physicalWidthMm: plan.paperWmm,
         physicalHeightMm: plan.paperHmm,
@@ -227,6 +239,21 @@ export const PrintSheetModal: React.FC<PrintSheetModalProps> = ({
                     </button>
                   ))}
                 </div>
+              </div>
+
+              {/* Optional Student Name / Class Margin Label */}
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wide text-slate-500 mb-1.5">
+                  3. Ghi tên Học sinh / Lớp ở mép dưới (không che ảnh)
+                </label>
+                <input
+                  type="text"
+                  data-testid="student-print-label-input"
+                  value={studentLabel}
+                  onChange={(e) => setStudentLabel(e.target.value)}
+                  placeholder="VD: Nguyễn Minh Anh - Lớp 5A (để tránh nhầm tờ in)"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-medium text-slate-800 focus:outline-none focus:border-[#2563EB]"
+                />
               </div>
 
               {/* Crop Marks Toggle */}

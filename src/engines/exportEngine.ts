@@ -378,7 +378,8 @@ export function renderPrintSheetCanvas(
   sizeId: IdSizePreset,
   desiredCount: number,
   dpi = 300,
-  showCropMarks = true
+  showCropMarks = true,
+  studentLabel?: string
 ): { canvas: HTMLCanvasElement; plan: PrintSheetPlan } {
   const plan = computePrintSheetPlan(paperId, sizeId, desiredCount);
   const mmToPx = (mm: number) => (mm / MM_PER_INCH) * dpi;
@@ -473,16 +474,17 @@ export function renderPrintSheetCanvas(
     }
   }
 
-  // Subtle studio print footer
+  // Subtle studio print footer (includes optional Student Name / Class label so sheets never get mixed up!)
   const spec = ID_SIZE_SPECS[sizeId];
   const paper = PAPER_SIZES[paperId];
   const fontPx = Math.max(9, Math.round(mmToPx(2.3)));
-  ctx.fillStyle = '#64748B';
-  ctx.font = `500 ${fontPx}px "Be Vietnam Pro", system-ui, sans-serif`;
+  ctx.fillStyle = '#475569';
+  ctx.font = `600 ${fontPx}px "Be Vietnam Pro", system-ui, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'bottom';
+  const labelPrefix = studentLabel?.trim() ? `${studentLabel.trim()} • ` : '';
   ctx.fillText(
-    `PhotoNhanh VN • Khổ ảnh ${spec.label} • ${plan.actualCount} ảnh trên giấy ${paper.label} • Chuẩn in 300 DPI (Không thu phóng khi in)`,
+    `${labelPrefix}Khổ ảnh ${spec.label} • ${plan.actualCount} ảnh (${paper.label}) • Chuẩn in 300 DPI`,
     sheetW / 2,
     sheetH - mmToPx(1.5)
   );

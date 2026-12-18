@@ -70,6 +70,15 @@ export const ID_BG_COLORS: BgColorPreset[] = [
 
 export type SkinPreset = 'original' | 'light' | 'natural';
 
+export type BgEngineQuality = 'studio-hd' | 'fast';
+
+export interface CustomAttireTemplate {
+  id: string;
+  name: string;
+  blob: Blob;
+  previewUrl: string;
+}
+
 export type AttireId =
   | 'none'
   | 'shirt-male'
@@ -194,18 +203,24 @@ export interface WatermarkConfig {
 export interface IdPhotoState {
   sizeId: IdSizePreset;
   bgRemoved: boolean;
+  bgQuality: BgEngineQuality;
   bgColor: string;
   hairSmooth: number;
   skinPreset: SkinPreset;
-  /** Pro studio portrait controls */
+  /** Pro studio portrait controls (Photoshop Lab-Print grade) */
   removeYellowCast: boolean;
+  whitenShirt: boolean;
+  shadowRecover: number;
+  highlightRecover: number;
   studioLight: number;
   whitenTeethEyes: number;
   blushWarmth: number;
-  /** Instant studio attire overlay */
+  /** Instant studio attire overlay or real uploaded PNG attire */
   attireId: AttireId;
+  customAttireId: string | null;
   attireY: number;
   attireScale: number;
+  attireBrightness: number;
   /** Orientation & framing */
   rotation90: number;
   fineRotation: number;
@@ -250,16 +265,22 @@ export interface EditorState {
 export const DEFAULT_ID_PHOTO_STATE: IdPhotoState = {
   sizeId: '3x4',
   bgRemoved: false,
+  bgQuality: 'studio-hd',
   bgColor: '#0066CC',
-  hairSmooth: 45,
+  hairSmooth: 38,
   skinPreset: 'original',
   removeYellowCast: false,
+  whitenShirt: false,
+  shadowRecover: 0,
+  highlightRecover: 0,
   studioLight: 0,
   whitenTeethEyes: 0,
   blushWarmth: 0,
   attireId: 'none',
+  customAttireId: null,
   attireY: 0,
   attireScale: 1,
+  attireBrightness: 0,
   rotation90: 0,
   fineRotation: 0,
   flipH: false,
@@ -314,7 +335,7 @@ export interface SegmentationResult {
   height: number;
   /** Bounding box of detected person (normalized 0..1) */
   personBox: { x: number; y: number; w: number; h: number } | null;
-  engine: 'mediapipe-ai' | 'smart-fallback';
+  engine: 'imgly-hd' | 'mediapipe-ai' | 'smart-fallback';
 }
 
 export type ExportFormat = 'jpg' | 'png' | 'pdf';

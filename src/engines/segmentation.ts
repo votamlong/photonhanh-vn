@@ -1,5 +1,5 @@
 import { FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision';
-import type { MaskBrushStroke, SegmentationResult } from '../types/editor';
+import type { BgEngineQuality, MaskBrushStroke, SegmentationResult } from '../types/editor';
 
 let segmenterPromise: Promise<ImageSegmenter | null> | null = null;
 let lastLoadStatus: 'idle' | 'loading' | 'ready' | 'fallback' = 'idle';
@@ -259,12 +259,117 @@ function runSmartFallbackSegmentation(
 }
 
 /**
+ * High-definition 1024px Studio Hair Matting via @imgly/background-removal (ONNX ISNet FP16).
+ * Runs 100% FREE inside the user's browser (cached permanently after first download) —
+ * delivers Remove.bg / Photoshop Select Subject hair-strand precision with ZERO API key!
+ */
+async function runImglyStudioHDSegmentation(
+  source: HTMLImageElement | HTMLCanvasElement,
+  onProgress?: (msg: string) => void
+): Promise<SegmentationResult | null> {
+  try {
+    onProgress?.('Đang nạp bộ AI tách tóc siêu nét chuẩn tiệm (ONNX Studio)...');
+    const { removeBackground } = await import('@imgly/background-removal');
+
+    // Prepare balanced 1024px input canvas for crisp hair matting & fast ONNX inference
+    const srcW = source instanceof HTMLImageElement ? source.naturalWidth : source.width;
+    const srcH = source instanceof HTMLImageElement ? source.naturalHeight : source.height;
+    const maxDim = 1024;
+    const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
+    const w = Math.max(64, Math.round(srcW * scale));
+    const h = Math.max(64, Math.round(srcH * scale));
+
+    const inputCanvas = document.createElement('canvas');
+    inputCanvas.width = w;
+    inputCanvas.height = h;
+    const iCtx = inputCanvas.getContext('2d')!;
+    iCtx.imageSmoothingEnabled = true;
+    iCtx.imageSmoothingQuality = 'high';
+    iCtx.drawImage(source, 0, 0, w, h);
+
+    const inputBlob = await new Promise<Blob>((resolve, reject) =>
+      inputCanvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Blob fail'))), 'image/png')
+    );
+
+    const resultBlob = await removeBackground(inputBlob, {
+      model: 'isnet_fp16',
+      output: { format: 'image/png', quality: 1 },
+      progress: (key: string, current: number, total: number) => {
+        if (total > 0) {
+          const pct = Math.min(99, Math.round((current / total) * 100));
+          if (key.includes('fetch')) {
+            onProgress?.(`Đang tải mô hình AI tách tóc siêu nét (chỉ lần đầu): ${pct}%...`);
+          } else {
+            onProgress?.(`AI Studio đang tách từng sợi tóc siêu nét: ${pct}%...`);
+          }
+        }
+      },
+    });
+
+    // Extract full-resolution alpha channel from returned transparent PNG
+    const url = URL.createObjectURL(resultBlob);
+    const outImg = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        resolve(img);
+      };
+      img.onerror = (e) => {
+        URL.revokeObjectURL(url);
+        reject(e);
+      };
+      img.src = url;
+    });
+
+    const mw = outImg.naturalWidth;
+    const mh = outImg.naturalHeight;
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = mw;
+    outCanvas.height = mh;
+    const oCtx = outCanvas.getContext('2d', { willReadFrequently: true })!;
+    oCtx.drawImage(outImg, 0, 0, mw, mh);
+    const rgba = oCtx.getImageData(0, 0, mw, mh).data;
+
+    const mask = new Uint8ClampedArray(mw * mh);
+    let fgPixels = 0;
+    for (let i = 0; i < mw * mh; i++) {
+      const a = rgba[i * 4 + 3];
+      mask[i] = a;
+      if (a >= 110) fgPixels++;
+    }
+
+    const ratio = fgPixels / (mw * mh);
+    if (ratio > 0.03 && ratio < 0.96) {
+      return {
+        mask,
+        width: mw,
+        height: mh,
+        personBox: computePersonBox(mask, mw, mh),
+        engine: 'imgly-hd',
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Runs person segmentation entirely on the client browser.
+ * - 'studio-hd': @imgly/background-removal (ONNX ISNet FP16 1024px) with MediaPipe fallback
+ * - 'fast': MediaPipe Selfie Segmentation (~0.3s) with smart Canvas fallback
  */
 export async function segmentPortrait(
   source: HTMLImageElement | HTMLCanvasElement,
-  onProgress?: (msg: string) => void
+  onProgress?: (msg: string) => void,
+  quality: BgEngineQuality = 'fast'
 ): Promise<SegmentationResult> {
+  if (quality === 'studio-hd') {
+    const hd = await runImglyStudioHDSegmentation(source, onProgress);
+    if (hd) return hd;
+    onProgress?.('Chuyển sang chế độ tách nền nhanh (MediaPipe)...');
+  }
+
   // Prepare a balanced working canvas (max 640px) for fast high-quality segmentation
   const srcW = source instanceof HTMLImageElement ? source.naturalWidth : source.width;
   const srcH = source instanceof HTMLImageElement ? source.naturalHeight : source.height;

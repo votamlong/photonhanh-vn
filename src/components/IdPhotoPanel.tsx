@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
   Check,
   Eraser,
@@ -16,10 +16,14 @@ import {
   Sparkles,
   Sun,
   Trash2,
+  Upload,
   Wand2,
+  Zap,
 } from 'lucide-react';
 import type {
+  BgEngineQuality,
   CanvasToolMode,
+  CustomAttireTemplate,
   IdPhotoState,
   IdSizePreset,
   SkinPreset,
@@ -30,17 +34,20 @@ interface IdPhotoPanelProps {
   hasImage: boolean;
   state: IdPhotoState;
   isSegmenting: boolean;
-  segEngine: 'mediapipe-ai' | 'smart-fallback' | null;
+  segEngine: 'imgly-hd' | 'mediapipe-ai' | 'smart-fallback' | null;
   canvasTool: CanvasToolMode;
   brushSize: number;
   blemishCount: number;
   maskStrokeCount: number;
+  customAttires: CustomAttireTemplate[];
+  onUploadCustomAttire: (file: File) => void;
+  onDeleteCustomAttire: (id: string) => void;
   onCanvasToolChange: (tool: CanvasToolMode) => void;
   onBrushSizeChange: (size: number) => void;
   onClearBlemishes: () => void;
   onClearMaskStrokes: () => void;
   onUpdate: (patch: Partial<IdPhotoState>, recordHistory?: boolean) => void;
-  onTriggerBgRemove: (targetColor?: string) => void;
+  onTriggerBgRemove: (targetColor?: string, forceQuality?: BgEngineQuality) => void;
   onAutoCenterFace: () => void;
   onOpenPrintSheet: () => void;
   onOpenGeminiTab: () => void;
@@ -55,6 +62,9 @@ export const IdPhotoPanel: React.FC<IdPhotoPanelProps> = ({
   brushSize,
   blemishCount,
   maskStrokeCount,
+  customAttires,
+  onUploadCustomAttire,
+  onDeleteCustomAttire,
   onCanvasToolChange,
   onBrushSizeChange,
   onClearBlemishes,
@@ -66,32 +76,91 @@ export const IdPhotoPanel: React.FC<IdPhotoPanelProps> = ({
   onOpenGeminiTab,
 }) => {
   const disabled = !hasImage;
+  const attireInputRef = useRef<HTMLInputElement | null>(null);
+
+  const hasAnyAttire = Boolean(state.customAttireId || state.attireId !== 'none');
 
   return (
-    <aside className="w-full lg:w-80 xl:w-[372px] bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col shrink-0 overflow-hidden">
-      <div className="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between">
-        <div>
-          <h2 className="text-sm font-extrabold text-slate-900">Công cụ Ảnh thẻ 1 chạm</h2>
-          <p className="text-xs text-slate-500">Bấm chọn từng bước từ trên xuống dưới</p>
+    <aside className="w-full lg:w-80 xl:w-[368px] min-w-0 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col shrink-0 overflow-hidden">
+      <input
+        ref={attireInputRef}
+        type="file"
+        accept="image/png,image/webp"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) onUploadCustomAttire(f);
+          e.target.value = '';
+        }}
+      />
+
+      <div className="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="text-sm font-extrabold text-slate-900 truncate">Công cụ Ảnh thẻ Chuẩn In</h2>
+          <p className="text-xs text-slate-500 truncate">Tách tóc siêu nét &amp; chỉnh tự nhiên</p>
         </div>
-        <span className="px-2 py-0.5 rounded-md bg-blue-50 text-[#2563EB] text-[11px] font-bold">
+        <span className="px-2 py-0.5 rounded-md bg-blue-50 text-[#2563EB] text-[11px] font-bold shrink-0">
           Chuẩn tiệm
         </span>
       </div>
 
-      <div className={`flex-1 overflow-y-auto studio-scroll p-4 space-y-5 ${disabled ? 'opacity-50 pointer-events-none' : ''}`}>
-        {/* SECTION 1: Tách nền & Đổi màu nền 1 chạm */}
+      <div className={`flex-1 overflow-y-auto overflow-x-hidden studio-scroll p-4 space-y-5 ${disabled ? 'opacity-50 pointer-events-none' : ''}`}>
+        {/* SECTION 1: Tách nền & Đổi màu nền 1 chạm (HD ONNX Studio + Fast MediaPipe) */}
         <section className="space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500 flex items-center gap-1.5">
               <Palette className="w-3.5 h-3.5 text-[#2563EB]" />
               1. Tách nền &amp; Đổi màu nền
             </h3>
             {state.bgRemoved && segEngine && (
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                {segEngine === 'mediapipe-ai' ? 'AI MediaPipe' : 'Tách nền nhanh'}
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
+                {segEngine === 'imgly-hd'
+                  ? 'Studio HD 1024px'
+                  : segEngine === 'mediapipe-ai'
+                    ? 'AI Nhanh'
+                    : 'Tách nền nhanh'}
               </span>
             )}
+          </div>
+
+          {/* Quality Mode Switcher */}
+          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 border border-slate-200">
+            <button
+              type="button"
+              data-testid="bg-quality-studio-hd"
+              onClick={() => {
+                onUpdate({ bgQuality: 'studio-hd' }, false);
+                if (state.bgRemoved && segEngine !== 'imgly-hd') {
+                  onTriggerBgRemove(state.bgColor, 'studio-hd');
+                }
+              }}
+              className={`py-1.5 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition ${
+                state.bgQuality === 'studio-hd'
+                  ? 'bg-white text-[#1D4ED8] shadow-sm'
+                  : 'text-slate-600 hover:text-slate-800'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#2563EB] shrink-0" />
+              <span>Siêu nét (Chuẩn in)</span>
+            </button>
+            <button
+              type="button"
+              data-testid="bg-quality-fast"
+              onClick={() => {
+                onUpdate({ bgQuality: 'fast' }, false);
+                if (state.bgRemoved && segEngine !== 'mediapipe-ai') {
+                  onTriggerBgRemove(state.bgColor, 'fast');
+                }
+              }}
+              className={`py-1.5 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition ${
+                state.bgQuality === 'fast'
+                  ? 'bg-white text-[#1D4ED8] shadow-sm'
+                  : 'text-slate-600 hover:text-slate-800'
+              }`}
+            >
+              <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+              <span>Nhanh (0.3 giây)</span>
+            </button>
           </div>
 
           <button
@@ -105,7 +174,7 @@ export const IdPhotoPanel: React.FC<IdPhotoPanelProps> = ({
                   onCanvasToolChange('pan');
                 }
               } else {
-                onTriggerBgRemove(state.bgColor);
+                onTriggerBgRemove(state.bgColor, state.bgQuality);
               }
             }}
             className={`w-full py-3 px-4 rounded-xl font-bold text-sm flex items-center justify-center gap-2 shadow-sm transition ${
@@ -117,7 +186,7 @@ export const IdPhotoPanel: React.FC<IdPhotoPanelProps> = ({
             {isSegmenting ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Đang tách nền AI...</span>
+                <span>Đang tách tóc AI...</span>
               </>
             ) : state.bgRemoved ? (
               <>
@@ -127,10 +196,20 @@ export const IdPhotoPanel: React.FC<IdPhotoPanelProps> = ({
             ) : (
               <>
                 <Wand2 className="w-4 h-4" />
-                <span>Tách nền &amp; Đổi màu 1 chạm</span>
+                <span>
+                  {state.bgQuality === 'studio-hd'
+                    ? 'Tách tóc Siêu Nét 1 chạm (Miễn phí)'
+                    : 'Tách nền Nhanh 1 chạm'}
+                </span>
               </>
             )}
           </button>
+
+          {state.bgQuality === 'studio-hd' && !state.bgRemoved && (
+            <p className="text-[11px] text-slate-500 leading-snug">
+              Chế độ <strong>Siêu nét</strong> dùng AI ONNX 1024px tách từng sợi tóc mượt như Photoshop (miễn phí 100%, lần đầu tải model ~40MB rồi lưu vĩnh viễn trên máy).
+            </p>
+          )}
 
           {/* Quick Background Color Swatches */}
           <div>
@@ -143,7 +222,7 @@ export const IdPhotoPanel: React.FC<IdPhotoPanelProps> = ({
                     key={c.id}
                     type="button"
                     data-testid={`bg-color-${c.id}`}
-                    onClick={() => onTriggerBgRemove(c.hex)}
+                    onClick={() => onTriggerBgRemove(c.hex, state.bgQuality)}
                     title={`Đổi sang nền ${c.label}`}
                     className={`flex flex-col items-center gap-1 p-1.5 rounded-xl border-2 transition ${
                       active
@@ -223,7 +302,7 @@ export const IdPhotoPanel: React.FC<IdPhotoPanelProps> = ({
                     }`}
                   >
                     <Paintbrush className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Giữ lại phần bị mất</span>
+                    <span>Giữ lại phần mất</span>
                   </button>
                   <button
                     type="button"
@@ -238,7 +317,7 @@ export const IdPhotoPanel: React.FC<IdPhotoPanelProps> = ({
                     }`}
                   >
                     <Eraser className="w-3.5 h-3.5 text-[#DC2626]" />
-                    <span>Xóa thêm nền thừa</span>
+                    <span>Xóa nền thừa</span>
                   </button>
                 </div>
               </div>
@@ -248,32 +327,90 @@ export const IdPhotoPanel: React.FC<IdPhotoPanelProps> = ({
 
         <hr className="border-slate-100" />
 
-        {/* SECTION 2: Ghép áo thẻ chuẩn tiệm (Offline 1 chạm) */}
+        {/* SECTION 2: Ghép áo thẻ & Nạp áo PNG thật của tiệm */}
         <section className="space-y-2.5">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500 flex items-center gap-1.5">
               <Shirt className="w-3.5 h-3.5 text-[#2563EB]" />
-              2. Ghép áo sơ mi / Vest / Áo dài
+              2. Ghép áo thẻ (Hoặc áo PNG thật)
             </h3>
             <button
               type="button"
               onClick={onOpenGeminiTab}
-              className="text-[11px] font-bold text-indigo-600 hover:underline flex items-center gap-1"
+              className="text-[11px] font-bold text-indigo-600 hover:underline flex items-center gap-1 shrink-0"
             >
               <Sparkles className="w-3 h-3" />
-              Thay áo AI thật hơn
+              Dùng Gemini Pro
             </button>
           </div>
 
+          {/* Upload Real Photographed PNG Shirt (Saved in Browser forever!) */}
+          <button
+            type="button"
+            data-testid="btn-upload-real-attire"
+            onClick={() => attireInputRef.current?.click()}
+            className="w-full py-2 px-3 rounded-xl border-2 border-dashed border-blue-300 bg-blue-50/50 hover:bg-blue-50 text-xs font-bold text-[#1D4ED8] flex items-center justify-center gap-2 transition"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            <span>+ Nạp mẫu áo PNG thật từ tiệm (lưu dùng mãi)</span>
+          </button>
+
+          {customAttires.length > 0 && (
+            <div className="grid grid-cols-3 gap-1.5">
+              {customAttires.map((item) => {
+                const active = state.customAttireId === item.id;
+                return (
+                  <div
+                    key={item.id}
+                    className={`relative rounded-xl border-2 overflow-hidden bg-slate-50 transition ${
+                      active ? 'border-[#2563EB] bg-blue-50' : 'border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdate(
+                          {
+                            customAttireId: active ? null : item.id,
+                            attireId: 'none',
+                          },
+                          true
+                        )
+                      }
+                      className="w-full p-1.5 text-center"
+                    >
+                      <img
+                        src={item.previewUrl}
+                        alt={item.name}
+                        className="w-full h-12 object-contain mx-auto"
+                      />
+                      <div className="text-[10px] font-bold text-slate-700 truncate mt-1">
+                        {item.name}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      title="Xóa mẫu áo này"
+                      onClick={() => onDeleteCustomAttire(item.id)}
+                      className="absolute top-1 right-1 p-0.5 rounded bg-white/90 text-slate-400 hover:text-[#DC2626]"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           <div className="grid grid-cols-3 gap-1.5">
             {STUDIO_ATTIRES.map((a) => {
-              const active = state.attireId === a.id;
+              const active = !state.customAttireId && state.attireId === a.id;
               return (
                 <button
                   key={a.id}
                   type="button"
                   data-testid={`attire-${a.id}`}
-                  onClick={() => onUpdate({ attireId: a.id }, true)}
+                  onClick={() => onUpdate({ attireId: a.id, customAttireId: null }, true)}
                   className={`p-2 rounded-xl border-2 text-center transition ${
                     active
                       ? 'border-[#2563EB] bg-blue-50/80 text-[#1D4ED8]'
@@ -287,7 +424,7 @@ export const IdPhotoPanel: React.FC<IdPhotoPanelProps> = ({
             })}
           </div>
 
-          {state.attireId !== 'none' && (
+          {hasAnyAttire && (
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-xs">
@@ -321,6 +458,26 @@ export const IdPhotoPanel: React.FC<IdPhotoPanelProps> = ({
                   className="studio-slider"
                 />
               </div>
+              {state.customAttireId && (
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-slate-700">Khớp độ sáng áo PNG</span>
+                    <span className="font-bold text-[#2563EB]">
+                      {state.attireBrightness > 0 ? `+${state.attireBrightness}%` : `${state.attireBrightness}%`}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-30}
+                    max={30}
+                    value={state.attireBrightness}
+                    onChange={(e) => onUpdate({ attireBrightness: Number(e.target.value) }, false)}
+                    onMouseUp={() => onUpdate({}, true)}
+                    onTouchEnd={() => onUpdate({}, true)}
+                    className="studio-slider"
+                  />
+                </div>
+              )}
             </div>
           )}
         </section>
@@ -414,11 +571,11 @@ export const IdPhotoPanel: React.FC<IdPhotoPanelProps> = ({
 
         <hr className="border-slate-100" />
 
-        {/* SECTION 4: Làm đẹp chân dung & Cọ tẩy mụn tiệm ảnh */}
+        {/* SECTION 4: Làm đẹp chân dung & Ánh sáng chuẩn Lab Photoshop */}
         <section className="space-y-3">
           <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500 flex items-center gap-1.5">
             <Sparkles className="w-3.5 h-3.5 text-[#2563EB]" />
-            4. Chỉnh da &amp; Tẩy mụn chuẩn tiệm
+            4. Chỉnh da &amp; Ánh sáng chuẩn Lab in
           </h3>
 
           <div className="grid grid-cols-3 gap-2">
@@ -426,7 +583,7 @@ export const IdPhotoPanel: React.FC<IdPhotoPanelProps> = ({
               [
                 { id: 'original', label: 'Gốc', desc: 'Giữ nguyên' },
                 { id: 'light', label: 'Sáng nhẹ', desc: 'Đều màu da' },
-                { id: 'natural', label: 'Đẹp tự nhiên', desc: 'Mịn, giữ nét' },
+                { id: 'natural', label: 'Đẹp tự nhiên', desc: 'Giữ lỗ chân lông' },
               ] as Array<{ id: SkinPreset; label: string; desc: string }>
             ).map((opt) => {
               const active = state.skinPreset === opt.id;
@@ -449,29 +606,29 @@ export const IdPhotoPanel: React.FC<IdPhotoPanelProps> = ({
             })}
           </div>
 
-          {/* Spot Healing Brush + Remove Yellow Cast */}
-          <div className="grid grid-cols-2 gap-2">
+          {/* 3 Master Photo-Lab Toggles */}
+          <div className="grid grid-cols-3 gap-1.5">
             <button
               type="button"
               data-testid="btn-blemish-brush"
               onClick={() =>
                 onCanvasToolChange(canvasTool === 'blemish' ? 'pan' : 'blemish')
               }
-              className={`p-2.5 rounded-xl border-2 text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+              className={`p-2 rounded-xl border-2 text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition ${
                 canvasTool === 'blemish'
                   ? 'border-[#2563EB] bg-blue-50 text-[#1D4ED8]'
                   : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
               }`}
             >
               <Sparkles className="w-3.5 h-3.5 text-[#2563EB]" />
-              <span>{canvasTool === 'blemish' ? 'Đang bật Tẩy mụn' : 'Cọ tẩy mụn / Vết'}</span>
+              <span>{canvasTool === 'blemish' ? 'Tắt tẩy mụn' : 'Cọ tẩy mụn'}</span>
             </button>
 
             <button
               type="button"
               data-testid="btn-remove-yellow"
               onClick={() => onUpdate({ removeYellowCast: !state.removeYellowCast }, true)}
-              className={`p-2.5 rounded-xl border-2 text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+              className={`p-2 rounded-xl border-2 text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition ${
                 state.removeYellowCast
                   ? 'border-[#2563EB] bg-blue-50 text-[#1D4ED8]'
                   : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
@@ -479,6 +636,20 @@ export const IdPhotoPanel: React.FC<IdPhotoPanelProps> = ({
             >
               <Sun className="w-3.5 h-3.5 text-amber-500" />
               <span>Khử ám vàng</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="btn-whiten-shirt"
+              onClick={() => onUpdate({ whitenShirt: !state.whitenShirt }, true)}
+              className={`p-2 rounded-xl border-2 text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition ${
+                state.whitenShirt
+                  ? 'border-[#2563EB] bg-blue-50 text-[#1D4ED8]'
+                  : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+              }`}
+            >
+              <Shirt className="w-3.5 h-3.5 text-sky-600" />
+              <span>Trắng áo HS</span>
             </button>
           </div>
 
@@ -512,11 +683,13 @@ export const IdPhotoPanel: React.FC<IdPhotoPanelProps> = ({
             </div>
           )}
 
-          {/* Pro Studio Retouch Sliders */}
+          {/* Photoshop Lab Shadows / Highlights / Studio Light Sliders */}
           <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
             {(
               [
-                { key: 'studioLight', label: 'Đánh đèn Studio 3D (Sáng mặt)' },
+                { key: 'shadowRecover', label: 'Cứu tối mặt / Giảm quầng mắt' },
+                { key: 'highlightRecover', label: 'Giảm bóng dầu / Chói trán' },
+                { key: 'studioLight', label: 'Đánh đèn Studio 3D (Sáng đều)' },
                 { key: 'whitenTeethEyes', label: 'Sáng mắt & Trắng răng' },
                 { key: 'blushWarmth', label: 'Hồng hào tự nhiên' },
               ] as const
@@ -635,7 +808,7 @@ export const IdPhotoPanel: React.FC<IdPhotoPanelProps> = ({
                 Dàn trang in 4 / 6 / 8 / 12 ảnh
               </div>
               <p className="text-xs text-emerald-700 mt-0.5 leading-snug">
-                Khổ 10×15 cm, A5, A4 kèm đường cắt mảnh — Xuất JPG 300 DPI hoặc PDF in ngay!
+                Khổ 10×15 cm, A5, A4 kèm đường cắt mảnh &amp; ghi tên Học sinh / Lớp — 300 DPI!
               </p>
             </div>
           </button>

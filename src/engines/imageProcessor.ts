@@ -567,22 +567,54 @@ function applyRemoveYellowCast(imgData: ImageData): void {
 }
 
 /**
- * Studio portrait finishing: softbox key light, eye/teeth brightening, and natural rosy warmth.
+ * Photoshop Lab-Print portrait finishing:
+ * - shadowRecover: lifts deep facial shadows / under-eye darkness while protecting black hair
+ * - highlightRecover: softens shiny oil glare on forehead/nose while keeping natural skin hue
+ * - whitenShirt: turns dingy gray/yellow white school uniform shirts into clean crisp studio white (never touches skin!)
+ * - studioLight: softbox 3D studio key light centered on the face
+ * - whitenTeethEyes: natural teeth & sclera brightening
+ * - blushWarmth: subtle healthy Vietnamese portrait skin warmth
  */
 function applyStudioPortraitFinish(
   imgData: ImageData,
-  opts: { studioLight: number; whitenTeethEyes: number; blushWarmth: number }
+  opts: {
+    shadowRecover: number;
+    highlightRecover: number;
+    whitenShirt: boolean;
+    studioLight: number;
+    whitenTeethEyes: number;
+    blushWarmth: number;
+  }
 ): void {
-  const { studioLight, whitenTeethEyes, blushWarmth } = opts;
-  if (studioLight <= 0 && whitenTeethEyes <= 0 && blushWarmth <= 0) return;
+  const {
+    shadowRecover,
+    highlightRecover,
+    whitenShirt,
+    studioLight,
+    whitenTeethEyes,
+    blushWarmth,
+  } = opts;
+  if (
+    shadowRecover <= 0 &&
+    highlightRecover <= 0 &&
+    !whitenShirt &&
+    studioLight <= 0 &&
+    whitenTeethEyes <= 0 &&
+    blushWarmth <= 0
+  ) {
+    return;
+  }
 
   const { data, width, height } = imgData;
+  const shadowNorm = shadowRecover / 100;
+  const highNorm = highlightRecover / 100;
   const lightNorm = studioLight / 100;
   const whitenNorm = whitenTeethEyes / 100;
   const blushNorm = blushWarmth / 100;
 
   for (let y = 0; y < height; y++) {
     const ny = y / height - 0.42; // Centered on face region
+    const inLowerTorso = y / height > 0.62;
     for (let x = 0; x < width; x++) {
       const nx = x / width - 0.5;
       const p = (y * width + x) * 4;
@@ -590,38 +622,71 @@ function applyStudioPortraitFinish(
       let g = data[p + 1];
       let b = data[p + 2];
 
-      // 1. Studio softbox 3D lighting (gentle brighten face center, subtle depth near edges)
+      const skinW = skinProbability(r, g, b);
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+
+      // 1. Photoshop Shadows Recovery (lifts dark under-eye / mid-shadow face without graying black hair)
+      if (shadowNorm > 0 && lum > 18 && lum < 165) {
+        const midShadowBell = Math.sin(((lum - 18) / 147) * Math.PI);
+        const hairGuard = lum < 45 && skinW < 0.1 ? 0.3 : 1;
+        const boost = 1 + shadowNorm * 0.44 * midShadowBell * hairGuard;
+        r *= boost;
+        g *= boost;
+        b *= boost;
+      }
+
+      // 2. Photoshop Highlights / Forehead Oil Glare Recovery
+      if (highNorm > 0 && lum > 180) {
+        const excess = (lum - 180) / 75;
+        const factor = 1 - highNorm * 0.24 * excess * excess;
+        r *= factor;
+        g *= factor;
+        b *= factor;
+      }
+
+      // 3. Clean Crisp White School Uniform Shirt (lower torso neutral light tones, strictly excludes skin)
+      if (whitenShirt && inLowerTorso && skinW < 0.08) {
+        const mx = Math.max(r, g, b);
+        const mn = Math.min(r, g, b);
+        const sat = mx > 0 ? (mx - mn) / mx : 0;
+        if (lum > 142 && sat < 0.24) {
+          const w = ((lum - 142) / 113) * (1 - sat / 0.24) * 0.72;
+          const cleanWhite = Math.min(252, lum + (250 - lum) * 0.55);
+          r = r * (1 - w) + cleanWhite * w;
+          g = g * (1 - w) + cleanWhite * w;
+          b = b * (1 - w) + Math.min(255, cleanWhite + 3) * w;
+        }
+      }
+
+      // 4. Studio softbox 3D lighting (gentle brighten face center, subtle depth near edges)
       if (lightNorm > 0) {
         const dist = Math.hypot(nx * 1.25, ny * 1.15);
-        const keyBoost = Math.max(-0.08, 0.16 - dist * 0.24) * lightNorm;
+        const keyBoost = Math.max(-0.07, 0.15 - dist * 0.22) * lightNorm;
         r *= 1 + keyBoost;
         g *= 1 + keyBoost;
         b *= 1 + keyBoost;
       }
 
-      // 2. Natural teeth & eye sclera brightening (targets bright low-saturation warm-white tones)
+      // 5. Natural teeth & eye sclera brightening
       if (whitenNorm > 0) {
         const mx = Math.max(r, g, b);
         const mn = Math.min(r, g, b);
         const sat = mx > 0 ? (mx - mn) / mx : 0;
-        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-        if (lum > 145 && sat < 0.26 && r >= b) {
-          const w = ((lum - 145) / 110) * (1 - sat / 0.26) * whitenNorm * 0.55;
-          const target = Math.min(255, lum + 18 * w);
+        const curLum = 0.299 * r + 0.587 * g + 0.114 * b;
+        if (curLum > 145 && sat < 0.26 && r >= b) {
+          const w = ((curLum - 145) / 110) * (1 - sat / 0.26) * whitenNorm * 0.52;
+          const target = Math.min(255, curLum + 16 * w);
           r = r * (1 - w) + target * w;
           g = g * (1 - w) + target * w;
-          b = b * (1 - w) + Math.min(255, target + 4 * w) * w;
+          b = b * (1 - w) + Math.min(255, target + 3 * w) * w;
         }
       }
 
-      // 3. Healthy rosy portrait complexion on skin tones
-      if (blushNorm > 0) {
-        const skinW = skinProbability(r, g, b);
-        if (skinW > 0.05) {
-          r += 11 * blushNorm * skinW;
-          g += 3 * blushNorm * skinW;
-          b += 2 * blushNorm * skinW;
-        }
+      // 6. Healthy natural rosy complexion on skin tones
+      if (blushNorm > 0 && skinW > 0.05) {
+        r += 9 * blushNorm * skinW;
+        g += 2.5 * blushNorm * skinW;
+        b += 1.5 * blushNorm * skinW;
       }
 
       data[p] = clampByte(r);
@@ -791,7 +856,8 @@ export function renderIdPhotoCanvas(
   outputWidth?: number,
   outputHeight?: number,
   blemishSpots?: BlemishSpot[],
-  maskStrokes?: MaskBrushStroke[]
+  maskStrokes?: MaskBrushStroke[],
+  customAttireImg?: HTMLImageElement | null
 ): HTMLCanvasElement {
   const spec = ID_SIZE_SPECS[state.sizeId];
   const outW = outputWidth ?? spec.pxWidth300;
@@ -851,10 +917,13 @@ export function renderIdPhotoCanvas(
   ctx.drawImage(workingSource, -srcW / 2, -srcH / 2, srcW, srcH);
   ctx.restore();
 
-  // Step 3: Pro portrait retouching (white balance, skin retouch, studio light, eyes/teeth, blush)
+  // Step 3: Pro portrait retouching (white balance, skin retouch, shadows/highlights, uniform white, studio light)
   const needsPortraitPass =
     state.skinPreset !== 'original' ||
     state.removeYellowCast ||
+    state.whitenShirt ||
+    state.shadowRecover > 0 ||
+    state.highlightRecover > 0 ||
     state.studioLight > 0 ||
     state.whitenTeethEyes > 0 ||
     state.blushWarmth > 0;
@@ -869,8 +938,8 @@ export function renderIdPhotoCanvas(
     if (state.skinPreset !== 'original') {
       const params: Record<SkinPreset, { smooth: number; lift: number; sharpen: number }> = {
         original: { smooth: 0, lift: 0, sharpen: 0 },
-        light: { smooth: 0.28, lift: 0.11, sharpen: 0.12 },
-        natural: { smooth: 0.62, lift: 0.17, sharpen: 0.18 },
+        light: { smooth: 0.28, lift: 0.1, sharpen: 0.14 },
+        natural: { smooth: 0.58, lift: 0.14, sharpen: 0.2 },
       };
       const p = params[state.skinPreset];
       applySkinRetouch(imgData, p.smooth, p.lift);
@@ -878,6 +947,9 @@ export function renderIdPhotoCanvas(
     }
 
     applyStudioPortraitFinish(imgData, {
+      shadowRecover: state.shadowRecover,
+      highlightRecover: state.highlightRecover,
+      whitenShirt: state.whitenShirt,
       studioLight: state.studioLight,
       whitenTeethEyes: state.whitenTeethEyes,
       blushWarmth: state.blushWarmth,
@@ -886,8 +958,20 @@ export function renderIdPhotoCanvas(
     ctx.putImageData(imgData, 0, 0);
   }
 
-  // Step 4: Instant Studio Attire Overlay (Sơ mi / Vest / Áo dài)
-  if (state.attireId !== 'none') {
+  // Step 4: Real Uploaded Studio PNG Attire (Photoshop-grade!) OR Built-in Quick Attire
+  if (state.customAttireId && customAttireImg) {
+    ctx.save();
+    const targetW = outW * 1.04 * state.attireScale;
+    const aspect = customAttireImg.naturalHeight / Math.max(1, customAttireImg.naturalWidth);
+    const targetH = targetW * aspect;
+    const drawX = (outW - targetW) / 2;
+    const drawY = outH * (0.64 + state.attireY * 0.7);
+    if (state.attireBrightness !== 0) {
+      ctx.filter = `brightness(${100 + state.attireBrightness}%)`;
+    }
+    ctx.drawImage(customAttireImg, drawX, drawY, targetW, targetH);
+    ctx.restore();
+  } else if (state.attireId !== 'none') {
     drawStudioAttire(ctx, outW, outH, state.attireId, state.attireY, state.attireScale);
   }
 

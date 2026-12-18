@@ -12,8 +12,10 @@ import { ExportModal } from './components/ExportModal';
 import { WebcamModal } from './components/WebcamModal';
 import type {
   AiHistoryVersion,
+  BgEngineQuality,
   CanvasToolMode,
   CropAspectId,
+  CustomAttireTemplate,
   EditorMode,
   EditorState,
   GeminiSettings,
@@ -45,8 +47,11 @@ import {
 } from './engines/geminiStudio';
 import {
   createSamplePortraitBlob,
+  deleteCustomAttire,
+  loadCustomAttires,
   loadEditorState,
   loadSessionImage,
+  saveCustomAttire,
   saveEditorState,
   saveSessionImage,
 } from './engines/storage';
@@ -94,6 +99,8 @@ export default function App() {
   const firstOriginalProxyRef = useRef<HTMLCanvasElement | null>(null);
   const previewProxyRef = useRef<HTMLCanvasElement | null>(null);
   const segCacheRef = useRef<SegmentationResult | null>(null);
+  const customAttireImgsRef = useRef<Map<string, HTMLImageElement>>(new Map());
+  const [customAttires, setCustomAttires] = useState<CustomAttireTemplate[]>([]);
 
   const [imageName, setImageName] = useState<string | null>(null);
   const [imageDims, setImageDims] = useState<{ w: number; h: number } | null>(null);
@@ -142,7 +149,7 @@ export default function App() {
 
   const [isSegmenting, setIsSegmenting] = useState(false);
   const [aiStatusMsg, setAiStatusMsg] = useState('');
-  const [segEngine, setSegEngine] = useState<'mediapipe-ai' | 'smart-fallback' | null>(null);
+  const [segEngine, setSegEngine] = useState<'imgly-hd' | 'mediapipe-ai' | 'smart-fallback' | null>(null);
 
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -254,7 +261,7 @@ export default function App() {
     [state, showToast]
   );
 
-  // Restore last photo from IndexedDB on initial mount (protects against accidental F5)
+  // Restore last photo + saved real PNG attires from IndexedDB on initial mount
   useEffect(() => {
     let mounted = true;
     loadSessionImage().then((rec) => {
@@ -262,11 +269,83 @@ export default function App() {
         applyNewImageBlob(rec.blob, rec.name, { isRestored: true });
       }
     });
+    loadCustomAttires().then(async (records) => {
+      if (!mounted || records.length === 0) return;
+      const loaded: CustomAttireTemplate[] = [];
+      for (const r of records) {
+        try {
+          const img = await loadImageFromBlob(r.blob);
+          customAttireImgsRef.current.set(r.id, img);
+          loaded.push({
+            id: r.id,
+            name: r.name,
+            blob: r.blob,
+            previewUrl: URL.createObjectURL(r.blob),
+          });
+        } catch {
+          // skip corrupt record
+        }
+      }
+      if (mounted) {
+        setCustomAttires(loaded);
+        setImageVersion((v) => v + 1);
+      }
+    });
     return () => {
       mounted = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const handleUploadCustomAttire = useCallback(
+    async (file: File) => {
+      try {
+        const img = await loadImageFromBlob(file);
+        const id = `attire-${Date.now()}`;
+        const cleanName = file.name.replace(/\.[^.]+$/, '').slice(0, 18);
+        await saveCustomAttire({ id, name: cleanName, blob: file });
+        customAttireImgsRef.current.set(id, img);
+        const item: CustomAttireTemplate = {
+          id,
+          name: cleanName,
+          blob: file,
+          previewUrl: URL.createObjectURL(file),
+        };
+        setCustomAttires((prev) => [...prev, item]);
+        setState((prev) => {
+          const next: EditorState = {
+            ...prev,
+            idPhoto: {
+              ...prev.idPhoto,
+              customAttireId: id,
+              attireId: 'none',
+            },
+          };
+          pushHistory(next);
+          return next;
+        });
+        showToast(`Đã lưu mẫu áo PNG "${cleanName}" vào kho tiệm của bạn!`);
+      } catch {
+        showToast('Không đọc được file áo PNG. Vui lòng chọn file PNG nền trong suốt.');
+      }
+    },
+    [pushHistory, showToast]
+  );
+
+  const handleDeleteCustomAttire = useCallback(
+    async (id: string) => {
+      await deleteCustomAttire(id);
+      customAttireImgsRef.current.delete(id);
+      setCustomAttires((prev) => prev.filter((a) => a.id !== id));
+      setState((prev) =>
+        prev.idPhoto.customAttireId === id
+          ? { ...prev, idPhoto: { ...prev.idPhoto, customAttireId: null } }
+          : prev
+      );
+      showToast('Đã xóa mẫu áo khỏi kho.');
+    },
+    [showToast]
+  );
 
   // Global Ctrl+V clipboard image paste & Ctrl+Z / Ctrl+Y undo/redo shortcuts
   useEffect(() => {
@@ -317,24 +396,42 @@ export default function App() {
     };
   }, [applyNewImageBlob, history, historyIdx]);
 
-  // Run or retrieve cached AI person segmentation
-  const ensureSegmentation = useCallback(async (): Promise<SegmentationResult | null> => {
-    if (segCacheRef.current) return segCacheRef.current;
-    const src = previewProxyRef.current ?? fullImageRef.current;
-    if (!src) return null;
+  // Run or retrieve cached AI person segmentation (supports Studio HD ONNX 1024px & Fast MediaPipe)
+  const ensureSegmentation = useCallback(
+    async (quality?: BgEngineQuality): Promise<SegmentationResult | null> => {
+      const targetQuality = quality ?? state.idPhoto.bgQuality;
+      const cached = segCacheRef.current;
+      if (cached) {
+        const matchesQuality =
+          (targetQuality === 'studio-hd' && cached.engine === 'imgly-hd') ||
+          (targetQuality === 'fast' && cached.engine !== 'imgly-hd');
+        if (matchesQuality) return cached;
+      }
 
-    setIsSegmenting(true);
-    setAiStatusMsg('Đang khởi chạy AI tách nền trên trình duyệt...');
-    try {
-      const result = await segmentPortrait(src, (msg) => setAiStatusMsg(msg));
-      segCacheRef.current = result;
-      setSegEngine(result.engine);
-      return result;
-    } finally {
-      setIsSegmenting(false);
-      setAiStatusMsg('');
-    }
-  }, []);
+      const src =
+        targetQuality === 'studio-hd'
+          ? fullImageRef.current ?? previewProxyRef.current
+          : previewProxyRef.current ?? fullImageRef.current;
+      if (!src) return null;
+
+      setIsSegmenting(true);
+      setAiStatusMsg(
+        targetQuality === 'studio-hd'
+          ? 'Đang chạy AI tách tóc Siêu Nét 1024px (ONNX Studio)...'
+          : 'Đang chạy AI tách nền nhanh (MediaPipe)...'
+      );
+      try {
+        const result = await segmentPortrait(src, (msg) => setAiStatusMsg(msg), targetQuality);
+        segCacheRef.current = result;
+        setSegEngine(result.engine);
+        return result;
+      } finally {
+        setIsSegmenting(false);
+        setAiStatusMsg('');
+      }
+    },
+    [state.idPhoto.bgQuality]
+  );
 
   // Re-run segmentation automatically if a restored session had bgRemoved or bgBlurEnabled active
   useEffect(() => {
@@ -369,6 +466,10 @@ export default function App() {
         const previewH = 640;
         const previewW = Math.round(previewH * (spec.widthMm / spec.heightMm));
 
+        const customAttireImg = state.idPhoto.customAttireId
+          ? customAttireImgsRef.current.get(state.idPhoto.customAttireId) ?? null
+          : null;
+
         const processed = renderIdPhotoCanvas(
           proxy,
           state.idPhoto,
@@ -376,7 +477,8 @@ export default function App() {
           previewW,
           previewH,
           state.blemishSpots,
-          state.maskStrokes
+          state.maskStrokes,
+          customAttireImg
         );
         const origFramed = renderIdPhotoCanvas(
           firstOriginalProxyRef.current ?? proxy,
@@ -385,7 +487,11 @@ export default function App() {
             bgRemoved: false,
             skinPreset: 'original',
             attireId: 'none',
+            customAttireId: null,
             removeYellowCast: false,
+            whitenShirt: false,
+            shadowRecover: 0,
+            highlightRecover: 0,
             studioLight: 0,
             whitenTeethEyes: 0,
             blushWarmth: 0,
@@ -570,8 +676,9 @@ export default function App() {
 
   // Trigger 1-click AI background removal + auto-framing in ID photo mode
   const handleTriggerBgRemove = useCallback(
-    async (targetColor?: string) => {
-      const seg = await ensureSegmentation();
+    async (targetColor?: string, forceQuality?: BgEngineQuality) => {
+      const q = forceQuality ?? state.idPhoto.bgQuality;
+      const seg = await ensureSegmentation(q);
       if (!seg) return;
 
       const colorToUse = targetColor ?? state.idPhoto.bgColor;
@@ -597,15 +704,18 @@ export default function App() {
       updateIdPhoto(
         {
           bgRemoved: true,
+          bgQuality: q,
           bgColor: colorToUse,
           ...autoFramePatch,
         },
         true
       );
       showToast(
-        seg.engine === 'mediapipe-ai'
-          ? 'Đã tách nền bằng AI & đổi màu nền thành công!'
-          : 'Đã tách nền nhanh trên trình duyệt!'
+        seg.engine === 'imgly-hd'
+          ? 'Đã tách tóc Siêu Nét 1024px (AI Studio HD) thành công!'
+          : seg.engine === 'mediapipe-ai'
+            ? 'Đã tách nền nhanh bằng AI & đổi màu nền!'
+            : 'Đã tách nền nhanh trên trình duyệt!'
       );
     },
     [ensureSegmentation, state.idPhoto, updateIdPhoto, showToast]
@@ -699,6 +809,45 @@ export default function App() {
           ? `Đã lưu Gemini API Key (Model: ${next.model})`
           : 'Đã xóa Gemini API Key khỏi trình duyệt.'
       );
+    },
+    [showToast]
+  );
+
+  // Copy active photo directly to OS clipboard so user can Ctrl+V straight into gemini.google.com!
+  const handleCopyPhotoForGeminiWeb = useCallback(async () => {
+    const img = fullImageRef.current;
+    if (!img) return;
+    try {
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      c.getContext('2d')!.drawImage(img, 0, 0);
+      const pngBlob = await new Promise<Blob | null>((resolve) =>
+        c.toBlob((b) => resolve(b), 'image/png')
+      );
+      if (pngBlob && navigator.clipboard && 'ClipboardItem' in window) {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+        showToast('Đã copy ảnh gốc! Sang Gemini Pro bấm Ctrl+V để dán ảnh ngay.');
+        return;
+      }
+      showToast('Trình duyệt chặn copy ảnh trực tiếp — bạn kéo file ảnh thả vào Gemini Pro nhé.');
+    } catch {
+      showToast('Không thể copy ảnh tự động — bạn có thể kéo thả ảnh trực tiếp vào Gemini Pro.');
+    }
+  }, [showToast]);
+
+  // 1-Click Bridge for users with Google One Gemini Pro Family subscription (0đ extra cost!)
+  const handleLaunchGeminiProBridge = useCallback(
+    async (label: string, prompt: string) => {
+      try {
+        await navigator.clipboard.writeText(prompt);
+        showToast(
+          `Đã copy lệnh chuẩn "${label}"! Đang mở Gemini Pro — bạn dán ảnh + Ctrl+V lệnh rồi copy ảnh về đây nhé!`
+        );
+      } catch {
+        showToast(`Đang mở Gemini Pro (${label})...`);
+      }
+      window.open('https://gemini.google.com/app', '_blank', 'noopener,noreferrer');
     },
     [showToast]
   );
@@ -912,6 +1061,9 @@ export default function App() {
     const img = fullImageRef.current;
     if (!img) return null;
     const spec = ID_SIZE_SPECS[state.idPhoto.sizeId];
+    const customAttireImg = state.idPhoto.customAttireId
+      ? customAttireImgsRef.current.get(state.idPhoto.customAttireId) ?? null
+      : null;
     return renderIdPhotoCanvas(
       img,
       state.idPhoto,
@@ -919,7 +1071,8 @@ export default function App() {
       spec.pxWidth300,
       spec.pxHeight300,
       state.blemishSpots,
-      state.maskStrokes
+      state.maskStrokes,
+      customAttireImg
     );
   }, [state.idPhoto, state.blemishSpots, state.maskStrokes]);
 
@@ -1043,6 +1196,9 @@ export default function App() {
             brushSize={brushSize}
             blemishCount={state.blemishSpots.length}
             maskStrokeCount={state.maskStrokes.length}
+            customAttires={customAttires}
+            onUploadCustomAttire={handleUploadCustomAttire}
+            onDeleteCustomAttire={handleDeleteCustomAttire}
             onCanvasToolChange={setCanvasTool}
             onBrushSizeChange={setBrushSize}
             onClearBlemishes={() => {
@@ -1097,6 +1253,8 @@ export default function App() {
             aiHistory={aiHistory}
             activeInteractionId={activeInteractionId}
             onOpenKeyModal={() => setShowGeminiKeyModal(true)}
+            onCopyPhotoForGeminiWeb={handleCopyPhotoForGeminiWeb}
+            onLaunchGeminiProBridge={handleLaunchGeminiProBridge}
             onRunFreeVisionRetouch={handleRunFreeVisionRetouch}
             onRunPreset={handleRunGeminiPreset}
             onRunCustomPrompt={handleRunGeminiCustom}

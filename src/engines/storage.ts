@@ -1,22 +1,73 @@
 import type { EditorState } from '../types/editor';
 
 const DB_NAME = 'photonhanh_vn_session';
+const DB_VERSION = 2;
 const STORE_NAME = 'images';
+const ATTIRE_STORE_NAME = 'custom_attires';
 const IMAGE_KEY = 'latest_photo';
 const STATE_KEY = 'photonhanh_vn_editor_state_v1';
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME);
       }
+      if (!db.objectStoreNames.contains(ATTIRE_STORE_NAME)) {
+        db.createObjectStore(ATTIRE_STORE_NAME, { keyPath: 'id' });
+      }
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
+}
+
+export async function saveCustomAttire(record: { id: string; name: string; blob: Blob }): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(ATTIRE_STORE_NAME, 'readwrite');
+      tx.objectStore(ATTIRE_STORE_NAME).put(record);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // ignore
+  }
+}
+
+export async function loadCustomAttires(): Promise<Array<{ id: string; name: string; blob: Blob }>> {
+  try {
+    const db = await openDb();
+    const list = await new Promise<Array<{ id: string; name: string; blob: Blob }>>((resolve, reject) => {
+      const tx = db.transaction(ATTIRE_STORE_NAME, 'readonly');
+      const req = tx.objectStore(ATTIRE_STORE_NAME).getAll();
+      req.onsuccess = () => resolve((req.result as Array<{ id: string; name: string; blob: Blob }>) ?? []);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return list;
+  } catch {
+    return [];
+  }
+}
+
+export async function deleteCustomAttire(id: string): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(ATTIRE_STORE_NAME, 'readwrite');
+      tx.objectStore(ATTIRE_STORE_NAME).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // ignore
+  }
 }
 
 export async function saveSessionImage(blob: Blob, name: string): Promise<void> {
