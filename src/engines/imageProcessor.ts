@@ -959,26 +959,21 @@ export function renderIdPhotoCanvas(
   }
 
   // Step 4: Real Photographed Studio PNG Attire (Uploaded custom PNG OR Built-in real studio PNGs!)
+  const attireOpts = {
+    attireX: state.attireX,
+    attireY: state.attireY,
+    attireScale: state.attireScale,
+    attireTilt: state.attireTilt,
+    attireBrightness: state.attireBrightness,
+    hideOldClothes: state.hideOldClothes,
+    bgColor: state.bgColor,
+    bgRemoved: state.bgRemoved,
+  };
+
   if (state.customAttireId && customAttireImg) {
-    drawRealGarmentPng(
-      ctx,
-      outW,
-      outH,
-      customAttireImg,
-      state.attireY,
-      state.attireScale,
-      state.attireBrightness
-    );
+    drawRealGarmentPng(ctx, outW, outH, customAttireImg, attireOpts);
   } else if (state.attireId !== 'none') {
-    drawStudioAttire(
-      ctx,
-      outW,
-      outH,
-      state.attireId,
-      state.attireY,
-      state.attireScale,
-      state.attireBrightness
-    );
+    drawStudioAttire(ctx, outW, outH, state.attireId, attireOpts);
   }
 
   return out;

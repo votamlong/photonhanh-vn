@@ -218,9 +218,12 @@ export interface IdPhotoState {
   /** Instant studio attire overlay or real uploaded PNG attire */
   attireId: AttireId;
   customAttireId: string | null;
+  attireX: number;
   attireY: number;
   attireScale: number;
+  attireTilt: number;
   attireBrightness: number;
+  hideOldClothes: boolean;
   /** Orientation & framing */
   rotation90: number;
   fineRotation: number;
@@ -278,9 +281,12 @@ export const DEFAULT_ID_PHOTO_STATE: IdPhotoState = {
   blushWarmth: 0,
   attireId: 'none',
   customAttireId: null,
+  attireX: 0,
   attireY: 0,
   attireScale: 1,
+  attireTilt: 0,
   attireBrightness: 0,
+  hideOldClothes: true,
   rotation90: 0,
   fineRotation: 0,
   flipH: false,

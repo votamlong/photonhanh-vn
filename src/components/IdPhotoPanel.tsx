@@ -438,7 +438,22 @@ export const IdPhotoPanel: React.FC<IdPhotoPanelProps> = ({
           </div>
 
           {hasAnyAttire && (
-            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+              {/* Toggle Auto-Hide Old Clothes & Blend Neck */}
+              <label className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200 cursor-pointer">
+                <div>
+                  <div className="text-xs font-bold text-slate-800">Tự che áo cũ &amp; nối da cổ thật</div>
+                  <div className="text-[10px] text-slate-500">Xóa vai áo cũ phía sau để cổ áo khớp tự nhiên</div>
+                </div>
+                <input
+                  type="checkbox"
+                  data-testid="toggle-hide-old-clothes"
+                  checked={state.hideOldClothes}
+                  onChange={(e) => onUpdate({ hideOldClothes: e.target.checked }, true)}
+                  className="w-4 h-4 accent-[#2563EB]"
+                />
+              </label>
+
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-slate-700">Chỉnh cổ áo lên / xuống</span>
@@ -455,6 +470,24 @@ export const IdPhotoPanel: React.FC<IdPhotoPanelProps> = ({
                   className="studio-slider"
                 />
               </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-slate-700">Dịch cổ áo trái / phải</span>
+                  <span className="font-bold text-[#2563EB]">{Math.round(state.attireX * 100)}</span>
+                </div>
+                <input
+                  type="range"
+                  min={-18}
+                  max={18}
+                  value={Math.round(state.attireX * 100)}
+                  onChange={(e) => onUpdate({ attireX: Number(e.target.value) / 100 }, false)}
+                  onMouseUp={() => onUpdate({}, true)}
+                  onTouchEnd={() => onUpdate({}, true)}
+                  className="studio-slider"
+                />
+              </div>
+
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-slate-700">Độ rộng vai áo</span>
@@ -471,6 +504,27 @@ export const IdPhotoPanel: React.FC<IdPhotoPanelProps> = ({
                   className="studio-slider"
                 />
               </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-slate-700">Nghiêng áo khớp vai (±10°)</span>
+                  <span className="font-bold text-[#2563EB]">
+                    {state.attireTilt > 0 ? `+${state.attireTilt}°` : `${state.attireTilt}°`}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={-10}
+                  max={10}
+                  step={0.5}
+                  value={state.attireTilt}
+                  onChange={(e) => onUpdate({ attireTilt: Number(e.target.value) }, false)}
+                  onMouseUp={() => onUpdate({}, true)}
+                  onTouchEnd={() => onUpdate({}, true)}
+                  className="studio-slider"
+                />
+              </div>
+
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-slate-700">Khớp độ sáng áo với da cổ</span>
